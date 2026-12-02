@@ -2,6 +2,12 @@
 
 Sessions 2 and 3 are described in the [README](README.md) (tags `session-2` and `session-3-unstable`). Later work:
 
+## December 2 2026: Review, part 5a (checks of input and output)
+
+- **Output checked first**. A missing folder or a file that is not HDF5 is reported before the run, not after it.
+- **Command line**. The output file must end in `.h5`, the group must be one name, and `--help` prints the usage. Before, `out.hdf5` became a group of `results.h5`, and the second of two `.h5` files silently replaced the first.
+- **Python**. NaN and infinite values are rejected, and a value of the wrong type raises a readable `TypeError`.
+
 ## December 2 2026: Review, part 4 (time step and run loop)
 
 - **Last step saved**. The driver and `save()` also write the last step when `steps` is not a multiple of `output_every`; that last interval is then shorter than the others. `history()` does not change.

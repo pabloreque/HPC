@@ -31,12 +31,16 @@ struct Input {
     std::optional<HybridSettings> hybrid;
 };
 
-// Range checks of dt, steps and length, shared by the .txt parser and
+// Range checks of dt, steps, length, E and B, shared by the .txt parser and
 // inputs built in memory (Python). Throws invalid_argument on failure.
 inline void validateRunSettings(const Input &input) {
     require(input.dt > 0.0, "dt must be > 0");
     require(input.numSteps >= 0, "steps must be >= 0");
     require(!input.length || *input.length > 0.0, "length must be > 0");
+    requireFinite(input.dt, "dt");
+    requireFinite(input.length.value_or(0.0), "length");
+    requireFinite(input.E, "E");
+    requireFinite(input.B, "B");
 }
 
 // Checks of a test-particle input built in memory: the parser checks the
@@ -46,5 +50,9 @@ inline void validateTestParticles(const Input &input) {
     require(!input.particles.empty(), "need at least one particle");
     for (const Particle3D &particle : input.particles) {
         require(particle.species.mass > 0.0, "m must be > 0");
+        requireFinite(particle.species.mass, "m");
+        requireFinite(particle.species.charge, "q");
+        requireFinite(particle.position, "x");
+        requireFinite(particle.velocity, "v");
     }
 }

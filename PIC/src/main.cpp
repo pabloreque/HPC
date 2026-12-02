@@ -19,6 +19,7 @@ particle runs are not split: rank 0 runs them alone.
 Usage:
   pic_prequeijo <input.txt> [output.h5] [group]
   pic_prequeijo <input.txt> [output.h5] --group <group>
+  pic_prequeijo --help
 Defaults: output.h5 = "results.h5", group = "/trajectory".
 If output.h5 exists it is opened read-write and the group is replaced;
 otherwise it is created. Each notebook dataset is one example run into
@@ -40,6 +41,7 @@ its own group (full list in README.md), e.g.:
 #include <cstdio>
 #include <exception>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -186,10 +188,22 @@ void runHybrid(const Input &input, const RunConfig &config) {
     }
 }
 
+// Throws runtime_error, on every process, if the output file cannot be
+// written: checked before the run so that its results are not lost. Rank 0
+// alone opens the file, because HDF5 locks it. Collective.
+void requireWritableOutput(const RunConfig &config) {
+    const std::string problem =
+        isRootProcess() ? outputProblem(config.outputPath) : "";
+    if (sumOverProcesses(problem.empty() ? 0.0 : 1.0) > 0.0) {
+        throw std::runtime_error(problem);
+    }
+}
+
 // Runs the mode selected by the input file: hybrid runs on every process,
 // test-particle runs on rank 0 only.
 void runSimulation(const Input &input, const RunConfig &config) {
     H5::Exception::dontPrint();
+    requireWritableOutput(config);
     if (input.hybrid) {
         runHybrid(input, config);
     } else if (isRootProcess()) {
@@ -215,6 +229,12 @@ int main(int argc, char *argv[]) {
     } catch (const std::exception &error) {
         reportError(error.what());
         return 1;
+    }
+    if (config.helpRequested) {
+        if (isRootProcess()) {
+            std::cout << usageMessage(argv[0]) << "\n";
+        }
+        return 0;
     }
 
     Input input;

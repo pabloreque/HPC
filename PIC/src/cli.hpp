@@ -13,6 +13,8 @@ struct RunConfig {
     std::string inputPath;
     std::string outputPath = "results.h5";
     std::string groupName = "/trajectory";
+    // --help was given: print the usage text and run nothing.
+    bool helpRequested = false;
 };
 
 // True if arg ends in ".h5".
@@ -31,16 +33,20 @@ inline void checkPositionalLimit(const std::string &arg, int count) {
     }
 }
 
-// Stores one positional: output path if it ends in .h5, group otherwise.
+// Stores one positional: the output path first, then the group.
 inline void applyPositional(RunConfig &config, const std::string &arg,
                             int &positionalCount) {
     ++positionalCount;
     checkPositionalLimit(arg, positionalCount);
-    if (hasH5Suffix(arg)) {
-        config.outputPath = arg;
-    } else {
+    if (positionalCount > 1) {
         config.groupName = arg;
+        return;
     }
+    if (!hasH5Suffix(arg)) {
+        throw std::runtime_error("error: output file '" + arg +
+                                 "' must end in .h5");
+    }
+    config.outputPath = arg;
 }
 
 // Reads the value following "--group" at argv[i]. Returns 1, the extra
@@ -68,14 +74,19 @@ inline int applyArg(RunConfig &config, int i, int argc, char *argv[],
     return 0;
 }
 
-// Throws runtime_error if the group name is empty (from "" on the CLI).
-inline void checkGroupName(const std::string &groupName) {
-    if (groupName.empty()) {
-        throw std::runtime_error("error: group name cannot be empty");
+// The group name with its leading '/'. Throws runtime_error unless it is
+// one non-empty name (no subgroups).
+inline std::string normalizedGroupName(const std::string &groupName) {
+    const bool hasSlash = !groupName.empty() && groupName.front() == '/';
+    const std::string name = hasSlash ? groupName.substr(1) : groupName;
+    if (name.empty() || name.find('/') != std::string::npos) {
+        throw std::runtime_error("error: bad group '" + groupName +
+                                 "', expected one name such as /run");
     }
+    return "/" + name;
 }
 
-// Builds the usage text shown when the input file is missing.
+// Builds the usage text shown by --help or without an input file.
 inline std::string usageMessage(const std::string &program) {
     return "Usage: " + program + " <input.txt> [output.h5] [group]\n" +
            "       " + program + " <input.txt> [output.h5] --group <group>";
@@ -90,10 +101,14 @@ inline RunConfig parseArgs(int argc, char *argv[]) {
     }
     RunConfig config;
     config.inputPath = argv[1];
+    if (config.inputPath == "--help" || config.inputPath == "-h") {
+        config.helpRequested = true;
+        return config;
+    }
     int positionalCount = 0;
     for (int i = 2; i < argc; ++i) {
         i += applyArg(config, i, argc, argv, positionalCount);
     }
-    checkGroupName(config.groupName);
+    config.groupName = normalizedGroupName(config.groupName);
     return config;
 }

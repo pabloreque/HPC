@@ -158,6 +158,9 @@ inline void validateSolverSettings(const HybridSettings &settings) {
     require(settings.electrons.temperature >= 0.0, "Te must be >= 0");
     require(settings.electrons.resistivity >= 0.0, "eta must be >= 0");
     require(settings.electrons.hyperResistivity >= 0.0, "nu must be >= 0");
+    requireFinite(settings.electrons.temperature, "Te");
+    requireFinite(settings.electrons.resistivity, "eta");
+    requireFinite(settings.electrons.hyperResistivity, "nu");
 }
 
 // Range checks of the ion population settings.
@@ -165,6 +168,8 @@ inline void validatePopulationSettings(const PopulationSettings &population) {
     require(population.ppc > 0, "ppc must be > 0");
     require(population.density > 0.0, "density must be > 0");
     require(population.vth >= 0.0, "vth must be >= 0");
+    requireFinite(population.density, "density");
+    requireFinite(population.vth, "vth");
 }
 
 // True if any initial moment is given node by node.
@@ -182,6 +187,19 @@ inline void requireNodeCount(std::size_t count, int nx,
                 " values, got " + std::to_string(count));
 }
 
+// Throws invalid_argument if a value of the profiles is NaN or infinite.
+inline void requireFiniteProfiles(const NodeProfiles &profiles) {
+    for (double n : profiles.density) {
+        requireFinite(n, "n");
+    }
+    for (const Vector3 &u : profiles.bulkVelocity) {
+        requireFinite(u, "u");
+    }
+    for (double vth : profiles.thermalSpeed) {
+        requireFinite(vth, "vth");
+    }
+}
+
 // Range checks of the initial moment profiles: one value per primal node,
 // n > 0 and vth >= 0 everywhere. The profile file reader already checks
 // this row by row; profiles built in memory (Python) are only checked
@@ -197,12 +215,14 @@ inline void validateProfiles(const NodeProfiles &profiles, int nx) {
     require(
         std::all_of(vth.begin(), vth.end(), [](double v) { return v >= 0.0; }),
         "vth must be >= 0");
+    requireFiniteProfiles(profiles);
 }
 
 // The eigenmode relation in loader.hpp assumes B0 = (1, 0, 0) and n0 = 1.
 inline void validateWaveSettings(const HybridSettings &settings,
                                  const Vector3 &B0) {
     require(settings.wave.mode >= 0, "wave_mode must be >= 0");
+    requireFinite(settings.wave.amplitude, "wave_amplitude");
     if (settings.wave.mode == 0) {
         require(settings.wave.amplitude == 0.0,
                 "wave_amplitude needs wave_mode > 0");

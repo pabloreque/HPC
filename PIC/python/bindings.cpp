@@ -210,8 +210,8 @@ const std::map<std::string, KeySetter> &hybridKeySetters() {
     return setters;
 }
 
-// Applies one keyword argument; an unknown name raises TypeError, like a
-// wrong keyword in a Python call.
+// Applies one keyword argument; an unknown name or a value of the wrong
+// type raises TypeError, like a wrong keyword in a Python call.
 void applyKeyword(Input &input, const std::string &key,
                   const py::handle &value) {
     const auto &setters = hybridKeySetters();
@@ -219,7 +219,12 @@ void applyKeyword(Input &input, const std::string &key,
     if (setter == setters.end()) {
         throw py::type_error("unexpected keyword argument '" + key + "'");
     }
-    setter->second(input, value);
+    try {
+        setter->second(input, value);
+    } catch (const py::cast_error &) {
+        throw py::type_error("bad type for '" + key +
+                             "': " + py::repr(value).cast<std::string>());
+    }
 }
 
 // Builds a hybrid Input from keyword arguments named like the .txt keys.

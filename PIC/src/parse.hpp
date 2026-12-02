@@ -6,6 +6,7 @@ value parsing, comments, and reading key=value lines with their numbers.
 */
 #pragma once
 
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -18,6 +19,18 @@ inline void require(bool condition, const std::string &message) {
     if (!condition) {
         throw std::invalid_argument(message);
     }
+}
+
+// Throws invalid_argument if 'value' is NaN or infinite.
+inline void requireFinite(double value, const std::string &name) {
+    require(std::isfinite(value), name + " must be finite");
+}
+
+// Throws invalid_argument if a component of 'value' is NaN or infinite.
+inline void requireFinite(const Vector3 &value, const std::string &name) {
+    requireFinite(value.x, name);
+    requireFinite(value.y, name);
+    requireFinite(value.z, name);
 }
 
 // Formats "path:lineNo: message" for errors tied to one input line.

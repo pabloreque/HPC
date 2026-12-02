@@ -11,6 +11,7 @@ attributes, and file/group handling.
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <unistd.h> // access: is the output folder writable
 #include <string>
 #include <vector>
 
@@ -49,6 +50,27 @@ inline void replaceGroup(H5::H5File &file, const std::string &groupName) {
     if (H5Lexists(file.getId(), groupName.c_str(), H5P_DEFAULT) > 0) {
         file.unlink(groupName);
     }
+}
+
+// Why 'path' cannot be written as an HDF5 file, or empty if it can.
+// Changes nothing on disk, so a run can check it before it starts.
+inline std::string outputProblem(const std::string &path) {
+    const std::filesystem::path parent =
+        std::filesystem::absolute(path).parent_path();
+    if (!std::filesystem::is_directory(parent)) {
+        return "output folder '" + parent.string() + "' does not exist";
+    }
+    if (!std::filesystem::exists(path)) {
+        return access(parent.c_str(), W_OK) == 0
+                   ? ""
+                   : "output folder '" + parent.string() + "' is read-only";
+    }
+    try {
+        H5::H5File(path, H5F_ACC_RDWR);
+    } catch (const H5::Exception &) {
+        return "cannot open '" + path + "' as an HDF5 file to write";
+    }
+    return "";
 }
 
 // Opens 'path' read-write if it exists, to keep its other groups;

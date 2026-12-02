@@ -201,6 +201,18 @@ VALID_HYBRID = dict(nx=8, length=1.0, dt=1e-3, B=(1, 0, 0), ppc=2)
         ({"ppc": 0}, ValueError, "ppc must be > 0"),
         ({"wave_branch": "X"}, ValueError, "expected R or L"),
         ({"wave_mode": 1, "density": np.ones(8)}, ValueError, "uniform moments"),
+        ({"dt": np.inf}, ValueError, "dt must be finite"),
+        ({"B": (np.nan, 0, 0)}, ValueError, "B must be finite"),
+        ({"Te": np.inf}, ValueError, "Te must be finite"),
+        ({"eta": np.inf}, ValueError, "eta must be finite"),
+        ({"nu": np.inf}, ValueError, "nu must be finite"),
+        ({"density": np.inf}, ValueError, "density must be finite"),
+        ({"vth": np.inf}, ValueError, "vth must be finite"),
+        ({"density": np.full(8, np.inf)}, ValueError, "n must be finite"),
+        ({"bulk_velocity": np.full((8, 3), np.nan)}, ValueError, "u must be finite"),
+        ({"wave_mode": 1, "wave_amplitude": np.nan}, ValueError, "must be finite"),
+        ({"steps": 2.5}, TypeError, "bad type for 'steps': 2.5"),
+        ({"nx": "8"}, TypeError, "bad type for 'nx': '8'"),
         ({"foo": 1}, TypeError, "unexpected keyword argument 'foo'"),
     ],
 )
@@ -223,7 +235,7 @@ def test_unstable_settings_warn():
 
 
 def test_infinite_length_raises():
-    with pytest.raises(ValueError, match="finite length"):
+    with pytest.raises(ValueError, match="length must be finite"):
         pic.HybridSimulation(**(VALID_HYBRID | {"length": float("inf")}))
 
 
@@ -321,6 +333,58 @@ def test_bad_test_particle_arguments_raise():
         pic.run_test_particles(q=[1], m=[0], x=[[0, 0, 0]], v=[[1, 0, 0]], **common)
     with pytest.raises(ValueError, match="same number of particles"):
         pic.run_test_particles(q=[1, 1], m=[1], x=[[0, 0, 0]], v=[[1, 0, 0]], **common)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"dt": np.inf}, "dt must be finite"),
+        ({"q": [np.nan]}, "q must be finite"),
+        ({"v": [[np.inf, 0, 0]]}, "v must be finite"),
+        ({"E": (np.nan, 0, 0)}, "E must be finite"),
+    ],
+)
+def test_test_particle_values_must_be_finite(changes, message):
+    valid = dict(q=[1], m=[1], x=[[0, 0, 0]], v=[[1, 0, 0]], steps=1)
+    valid |= dict(E=(0, 0, 0), B=(0, 0, 1), dt=0.1)
+    with pytest.raises(ValueError, match=message):
+        pic.run_test_particles(**(valid | changes))
+
+
+# --- Command line ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["out.hdf5"], "'out.hdf5' must end in .h5"),
+        (["a.h5", "/run", "b.h5"], "unexpected argument 'b.h5'"),
+        (["a.h5", "/x/y"], "bad group '/x/y'"),
+        (["a.h5", "/"], "bad group '/'"),
+        (["nodir/a.h5"], "does not exist"),
+        (["text.h5"], "as an HDF5 file"),
+    ],
+)
+def test_bad_command_line_fails_before_running(tmp_path, driver, arguments, message):
+    (tmp_path / "text.h5").write_text("not HDF5")
+    before = sorted(tmp_path.iterdir())
+    result = subprocess.run(
+        [driver, EXAMPLES_DIR / "alfven_R.txt", *arguments],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    assert message in result.stderr
+    # Nothing ran and nothing was written.
+    assert result.stdout == ""
+    assert sorted(tmp_path.iterdir()) == before
+
+
+def test_help_prints_the_usage(driver):
+    result = subprocess.run([driver, "--help"], capture_output=True, text=True)
+    assert result.returncode == 0
+    assert result.stdout.startswith("Usage:")
 
 
 # --- Analytic references --------------------------------------------------------------
