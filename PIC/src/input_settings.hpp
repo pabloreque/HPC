@@ -5,7 +5,7 @@ The table of input settings: every key is defined once, here, with its
 section, the modes that use it and where its value lives in Input.
 
 The input file reader (input_file.hpp), the Python keyword arguments
-(python/bindings.cpp) and the HDF5 attributes (output_hdf5.hpp) all go
+(python/bindings_hybrid.hpp) and the HDF5 attributes (output_hdf5.hpp) all go
 through this table, so a key has the same name and type in the three. To add
 a setting, add one line to settingsTable() and its range check to
 validateHybridSettings or validateRunSettings.

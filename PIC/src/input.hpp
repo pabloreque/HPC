@@ -6,8 +6,8 @@ range checks.
 
 Scope: what an input is, independent of where it comes from. The reader of
 input files (input_file.hpp) builds it from a file, the Python module
-(python/bindings.cpp) from keyword arguments; both end in the same checks.
-The hybrid-model settings and their checks are in input_hybrid.hpp.
+(python/bindings_hybrid.hpp) from keyword arguments; both end in the same
+checks. The hybrid-model settings and their checks are in input_hybrid.hpp.
 */
 #pragma once
 

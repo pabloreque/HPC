@@ -2,6 +2,10 @@
 
 Sessions 2 and 3 are described in the [README](README.md) (tags `session-2` and `session-3-unstable`). Later work:
 
+## December 2 2026: Review, part 7b (Python files)
+
+- **Split by topic**, without changes to the code: `bindings.cpp` into `bindings_arrays`, `bindings_hybrid`, `bindings_particles` and `bindings_waves`, and `test_bindings.py` into `test_hybrid`, `test_particles`, `test_waves` and `test_driver`.
+
 ## December 2 2026: Review, part 7a (Python interface)
 
 - **Same names everywhere**. `particles()` returns `x`, `vx`, `vy`, `vz`, `weight` instead of `v`, and `energies()` is removed (`fields()` has the energies).

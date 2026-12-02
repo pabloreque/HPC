@@ -262,7 +262,9 @@ For the two session notebooks, run the examples they plot first. Shared plotting
 | `src/run*.hpp` | Time step, run loop shared with Python, MPI |
 | `src/output*.hpp` | Snapshots, energies, HDF5 |
 | `src/main.cpp`, `vector3.hpp` | Main program, 3D vectors |
-| `python/` | Python module, its tests, notebook helpers, scaling script |
+| `python/bindings*` | Python module |
+| `python/test_*.py`, `conftest.py` | Python tests: module, driver, notebook helpers |
+| `python/pic_analysis.py`, `scaling.py` | Notebook helpers, scaling script |
 | `tests/` | Catch2 tests |
 | `examples/` | Input files (`.ini`) and data files (`.dat`) |
 
