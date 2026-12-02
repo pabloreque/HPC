@@ -79,11 +79,11 @@ struct GridFieldSampler {
 };
 
 // This constant defines the minimum number of particles for which the OpenMP
-// parallelization of the particle push is used. For more particles,
+// parallelization of the particle push is used. For fewer particles,
 // the OpenMP threads can cost more than the push itself.
 constexpr std::size_t kParallelPushMinParticles = 2048;
 // Particles handed to a thread at a time. Dynamic scheduling lets threads
-// on fast cores take more chunks than cores on slow ones. With an even static
+// on fast cores take more chunks than threads on slow ones. With an even static
 // split we would be waiting for the slowest thread.
 constexpr int kPushChunkParticles = 256;
 
