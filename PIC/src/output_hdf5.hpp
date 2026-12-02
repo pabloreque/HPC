@@ -7,24 +7,25 @@ attributes, and file/group handling.
 #pragma once
 
 #include <H5Cpp.h>
+#include <unistd.h> // access: is the output folder writable
 
 #include <array>
 #include <cstddef>
 #include <filesystem>
-#include <unistd.h> // access: is the output folder writable
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <variant>
 #include <vector>
 
-#include "particle_boris.hpp"
 #include "grid.hpp"
-#include "run_hybrid_step.hpp"
 #include "input.hpp"
-#include "particle_loader.hpp"
 #include "input_settings.hpp"
 #include "output_snapshot.hpp"
+#include "particle_boris.hpp"
+#include "particle_loader.hpp"
 #include "particle_trajectory.hpp"
+#include "run_hybrid_step.hpp"
 #include "vector3.hpp"
 
 // Writes one 1D array of doubles to disk inside 'group'.
@@ -67,18 +68,36 @@ inline void replaceGroup(H5::H5File &file, const std::string &groupName) {
     }
 }
 
+// The file that a run writes before it replaces 'path'.
+inline std::string partialPath(const std::string &path) {
+    return path + ".part";
+}
+
+// Message for a partial file that already exists.
+inline std::string partialFileMessage(const std::string &path) {
+    return "'" + partialPath(path) +
+           "' exists: another run is writing it, or one was interrupted "
+           "(then delete it)";
+}
+
 // Why 'path' cannot be written as an HDF5 file, or empty if it can.
 // Changes nothing on disk, so a run can check it before it starts.
 inline std::string outputProblem(const std::string &path) {
     const std::filesystem::path parent =
-        std::filesystem::absolute(path).parent_path();
+        std::filesystem::weakly_canonical(std::filesystem::absolute(path))
+            .parent_path();
     if (!std::filesystem::is_directory(parent)) {
         return "output folder '" + parent.string() + "' does not exist";
     }
+    if (access(parent.c_str(), W_OK) != 0) {
+        return "output folder '" + parent.string() + "' is read-only";
+    }
+    const std::string target = std::filesystem::weakly_canonical(path).string();
+    if (std::filesystem::exists(partialPath(target))) {
+        return partialFileMessage(target);
+    }
     if (!std::filesystem::exists(path)) {
-        return access(parent.c_str(), W_OK) == 0
-                   ? ""
-                   : "output folder '" + parent.string() + "' is read-only";
+        return "";
     }
     try {
         H5::H5File(path, H5F_ACC_RDWR);
@@ -88,11 +107,15 @@ inline std::string outputProblem(const std::string &path) {
     return "";
 }
 
-// Opens 'path' read-write if it exists, to keep its other groups;
-// otherwise creates it.
-inline H5::H5File openOutputFile(const std::string &path) {
-    return H5::H5File(path, std::filesystem::exists(path) ? H5F_ACC_RDWR
-                                                          : H5F_ACC_TRUNC);
+// Opens the partial file of 'path': a copy of 'path' if it exists, to keep
+// its other groups, or a new file.
+inline H5::H5File openPartialFile(const std::string &path) {
+    const std::string partial = partialPath(path);
+    if (!std::filesystem::exists(path)) {
+        return H5::H5File(partial, H5F_ACC_EXCL);
+    }
+    std::filesystem::copy_file(path, partial);
+    return H5::H5File(partial, H5F_ACC_RDWR);
 }
 
 // Replaces group 'groupName' of 'file' by a new empty one.
@@ -194,5 +217,49 @@ inline void writeFieldHistory(H5::Group &group,
     writeNodePositions(group, grid);
     for (std::size_t q = 0; q < kSavedFieldCount; ++q) {
         writeFieldDataset(group, history, q);
+    }
+}
+
+// Writes group 'groupName' of 'file' with the settings of 'input' and
+// whatever writeData(group) adds, and closes the file.
+template <class WriteData>
+void writeRunGroup(H5::H5File &file, const std::string &groupName,
+                   const Input &input, const WriteData &writeData) {
+    H5::Group group = recreateGroup(file, groupName);
+    writeRunAttributes(group, input);
+    writeData(group);
+    // Closed here and not by the destructors, which hide errors.
+    group.close();
+    file.close();
+}
+
+// Deletes the partial file of 'path' and throws runtime_error with the
+// reason why saving failed.
+[[noreturn]] inline void abandonPartialFile(const std::string &path,
+                                            const std::string &reason) {
+    std::filesystem::remove(partialPath(path));
+    throw std::runtime_error("cannot write '" + path + "': " + reason);
+}
+
+// Saves a run in group 'groupName' of the HDF5 file 'path', keeping its
+// other groups. The partial file replaces 'path' only once it is complete,
+// so a failure (e.g. a full disk) leaves 'path' as it was. Throws
+// runtime_error on failure.
+template <class WriteData>
+void saveRunGroup(const std::string &path, const std::string &groupName,
+                  const Input &input, const WriteData &writeData) {
+    // Through a symbolic link, the file it points to is the one replaced.
+    const std::string target = std::filesystem::weakly_canonical(path).string();
+    if (std::filesystem::exists(partialPath(target))) {
+        throw std::runtime_error(partialFileMessage(target));
+    }
+    try {
+        H5::H5File file = openPartialFile(target);
+        writeRunGroup(file, groupName, input, writeData);
+        std::filesystem::rename(partialPath(target), target);
+    } catch (const H5::Exception &error) {
+        abandonPartialFile(target, error.getDetailMsg());
+    } catch (const std::filesystem::filesystem_error &error) {
+        abandonPartialFile(target, error.code().message());
     }
 }

@@ -15,10 +15,10 @@ exactly at rest.
 #include <limits>
 #include <vector>
 
-#include "grid_fields.hpp"
 #include "grid.hpp"
-#include "run_hybrid_step.hpp"
+#include "grid_fields.hpp"
 #include "particle_loader.hpp"
+#include "run_hybrid_step.hpp"
 #include "scenarios.hpp"
 #include "tolerances.hpp"
 

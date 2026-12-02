@@ -21,9 +21,9 @@ coincidence.
 #include <vector>
 
 #include "particle_boris.hpp"
+#include "particle_trajectory.hpp"
 #include "scenarios.hpp"
 #include "tolerances.hpp"
-#include "particle_trajectory.hpp"
 #include "vector3.hpp"
 
 namespace {

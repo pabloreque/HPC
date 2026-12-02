@@ -33,20 +33,20 @@ Every array returned is a copy: modifying it does not change the run.
 #include <variant>
 #include <vector>
 
-#include "particle_boris.hpp"
-#include "output_diagnostics.hpp"
 #include "grid.hpp"
-#include "output_hdf5.hpp"
-#include "input_hybrid.hpp"
-#include "run_hybrid_step.hpp"
 #include "input_file.hpp"
-#include "particle_loader.hpp"
+#include "input_hybrid.hpp"
 #include "input_parse.hpp"
 #include "input_profile.hpp"
 #include "input_settings.hpp"
-#include "run_simulation.hpp"
+#include "output_diagnostics.hpp"
+#include "output_hdf5.hpp"
 #include "output_snapshot.hpp"
+#include "particle_boris.hpp"
+#include "particle_loader.hpp"
 #include "particle_trajectory.hpp"
+#include "run_hybrid_step.hpp"
+#include "run_simulation.hpp"
 #include "vector3.hpp"
 
 namespace py = pybind11;
@@ -304,12 +304,11 @@ py::dict energyDict(const HybridState &state) {
 // HDF5 file 'path', exactly as the C++ driver does.
 void saveRun(const HybridRun &run, const std::filesystem::path &path,
              const std::string &groupName) {
-    H5::H5File file = openOutputFile(path.string());
-    H5::Group group = recreateGroup(file, groupName);
     Input settings = run.input;
     settings.numSteps = run.step;
-    writeRunAttributes(group, settings);
-    writeFieldHistory(group, savedSnapshots(run), run.state.grid);
+    saveRunGroup(path.string(), groupName, settings, [&](H5::Group &group) {
+        writeFieldHistory(group, savedSnapshots(run), run.state.grid);
+    });
 }
 
 // Emits each stability warning of 'run' as a Python RuntimeWarning.

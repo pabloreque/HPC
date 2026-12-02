@@ -22,8 +22,8 @@ draws, whose standard deviation is also derived below.
 #include <vector>
 
 #include "grid.hpp"
-#include "particle_loader.hpp"
 #include "grid_shape.hpp"
+#include "particle_loader.hpp"
 #include "tolerances.hpp"
 
 namespace {

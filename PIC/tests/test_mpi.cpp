@@ -25,10 +25,10 @@ leave the others waiting in a collective call.
 #include <cstddef>
 #include <vector>
 
-#include "run_mpi.hpp"
-#include "run_hybrid_step.hpp"
-#include "particle_loader.hpp"
 #include "grid_shape.hpp"
+#include "particle_loader.hpp"
+#include "run_hybrid_step.hpp"
+#include "run_mpi.hpp"
 #include "run_simulation.hpp"
 #include "tolerances.hpp"
 

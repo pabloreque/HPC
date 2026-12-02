@@ -2,6 +2,12 @@
 
 Sessions 2 and 3 are described in the [README](README.md) (tags `session-2` and `session-3-unstable`). Later work:
 
+## December 2 2026: Review, part 6 (MPI and main program)
+
+- **Safe writes**. The output is written to a `.part` copy that replaces the file only once it is complete. Before, a write that failed made the whole file unreadable, with every earlier run in it. Saving needs room for both copies, and a `.part` left by an interrupted run must be deleted.
+- **Simplification**. `--group` is removed (give the group after the output file), and `main` handles every error in one place, with HDF5's reason.
+- **Tests**. Saving twice, failed and interrupted writes, and the driver on 2 processes.
+
 ## December 2 2026: Source files grouped by name
 
 - The files of `src/` are renamed with the prefix of their group (`input`, `grid`, `particle`, `run`, `output`), without any change to the code. Older entries use the old names.

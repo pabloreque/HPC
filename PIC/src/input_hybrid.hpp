@@ -17,8 +17,8 @@ the same checks serve the input file and the Python module.
 #include <vector>
 
 #include "grid_fields.hpp"
-#include "particle_loader.hpp"
 #include "input_parse.hpp"
+#include "particle_loader.hpp"
 #include "vector3.hpp"
 
 struct HybridSettings {

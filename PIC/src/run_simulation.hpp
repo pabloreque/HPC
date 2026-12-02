@@ -16,18 +16,18 @@ Simulation runs shared by the C++ driver (main.cpp) and the Python module
 #include <string>
 #include <vector>
 
-#include "particle_boris.hpp"
-#include "output_diagnostics.hpp"
-#include "run_mpi.hpp"
-#include "grid_fields.hpp"
 #include "grid.hpp"
-#include "input_hybrid.hpp"
-#include "run_hybrid_step.hpp"
+#include "grid_fields.hpp"
 #include "input.hpp"
-#include "particle_loader.hpp"
+#include "input_hybrid.hpp"
 #include "input_parse.hpp"
+#include "output_diagnostics.hpp"
 #include "output_snapshot.hpp"
+#include "particle_boris.hpp"
+#include "particle_loader.hpp"
 #include "particle_trajectory.hpp"
+#include "run_hybrid_step.hpp"
+#include "run_mpi.hpp"
 #include "vector3.hpp"
 
 // Integrates every particle of a test-particle input in its uniform E, B.

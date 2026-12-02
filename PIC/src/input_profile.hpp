@@ -26,8 +26,8 @@ arrays a Python front end could pass directly.
 #include <string>
 #include <vector>
 
-#include "particle_loader.hpp"
 #include "input_parse.hpp"
+#include "particle_loader.hpp"
 #include "vector3.hpp"
 
 constexpr std::array<const char *, 5> kProfileColumns = {"density", "ux", "uy",

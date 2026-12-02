@@ -28,12 +28,12 @@ values) fails with a message naming the file and, if possible, the line.
 #include <string>
 #include <vector>
 
-#include "particle_boris.hpp"
-#include "input_hybrid.hpp"
 #include "input.hpp"
+#include "input_hybrid.hpp"
 #include "input_parse.hpp"
 #include "input_profile.hpp"
 #include "input_settings.hpp"
+#include "particle_boris.hpp"
 #include "vector3.hpp"
 
 // --- Sections and keys of the file ---------------------------------------

@@ -24,10 +24,10 @@ each check and the origin of each tolerance.
 #include <omp.h>
 #endif
 
-#include "run_hybrid_step.hpp"
 #include "particle_loader.hpp"
-#include "scenarios.hpp"
+#include "run_hybrid_step.hpp"
 #include "run_simulation.hpp"
+#include "scenarios.hpp"
 #include "tolerances.hpp"
 
 namespace {

@@ -13,8 +13,8 @@ always use the same names.
 #include <optional>
 #include <vector>
 
-#include "particle_boris.hpp"
 #include "grid.hpp"
+#include "particle_boris.hpp"
 #include "vector3.hpp"
 
 struct Trajectory {

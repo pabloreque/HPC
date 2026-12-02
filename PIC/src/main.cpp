@@ -18,10 +18,9 @@ particle runs are not split: rank 0 runs them alone.
 
 Usage:
   pic_prequeijo <input.ini> [output.h5] [group]
-  pic_prequeijo <input.ini> [output.h5] --group <group>
   pic_prequeijo --help
 Defaults: output.h5 = "results.h5", group = "/trajectory".
-If output.h5 exists it is opened read-write and the group is replaced;
+If output.h5 exists its other groups are kept and the group is replaced;
 otherwise it is created. Each notebook dataset is one example run into
 its own group (full list in README.md), e.g.:
   ./pic_prequeijo ../examples/cyclotron.ini results.h5 /cyclotron
@@ -45,15 +44,15 @@ its own group (full list in README.md), e.g.:
 #include <string>
 #include <vector>
 
-#include "particle_boris.hpp"
 #include "input_cli.hpp"
-#include "output_diagnostics.hpp"
-#include "run_mpi.hpp"
-#include "output_hdf5.hpp"
-#include "run_hybrid_step.hpp"
 #include "input_file.hpp"
-#include "run_simulation.hpp"
+#include "output_diagnostics.hpp"
+#include "output_hdf5.hpp"
+#include "particle_boris.hpp"
 #include "particle_trajectory.hpp"
+#include "run_hybrid_step.hpp"
+#include "run_mpi.hpp"
+#include "run_simulation.hpp"
 #include "vector3.hpp"
 
 // Averages the velocity over all recorded samples.
@@ -83,16 +82,6 @@ void printWritten(std::size_t timeCount, const RunConfig &config) {
               << config.groupName << "'\n";
 }
 
-// Opens (or creates) the output file of 'config', replaces its group and
-// stores the run settings in it as attributes.
-H5::Group openRunGroup(H5::H5File &file, const Input &input,
-                       const RunConfig &config) {
-    file = openOutputFile(config.outputPath);
-    H5::Group group = recreateGroup(file, config.groupName);
-    writeRunAttributes(group, input);
-    return group;
-}
-
 // Runs every particle of 'input' and writes their trajectories.
 void runTestParticles(const Input &input, const RunConfig &config) {
     std::cout << "test_particles: particles=" << input.particles.size()
@@ -101,9 +90,10 @@ void runTestParticles(const Input &input, const RunConfig &config) {
     for (std::size_t p = 0; p < trajectories.size(); ++p) {
         printSummary(trajectories[p], p);
     }
-    H5::H5File file;
-    H5::Group group = openRunGroup(file, input, config);
-    writeTrajectories(group, trajectories, input.particles);
+    saveRunGroup(config.outputPath, config.groupName, input,
+                 [&](H5::Group &group) {
+                     writeTrajectories(group, trajectories, input.particles);
+                 });
     printWritten(trajectories.front().time.size(), config);
 }
 
@@ -154,9 +144,10 @@ double timedAdvance(HybridRun &run, int steps) {
 void writeHybridOutput(const HybridRun &run,
                        const std::vector<FieldSnapshot> &snapshots,
                        const RunConfig &config) {
-    H5::H5File file;
-    H5::Group group = openRunGroup(file, run.input, config);
-    writeFieldHistory(group, snapshots, run.state.grid);
+    saveRunGroup(config.outputPath, config.groupName, run.input,
+                 [&](H5::Group &group) {
+                     writeFieldHistory(group, snapshots, run.state.grid);
+                 });
     printWritten(snapshots.size(), config);
 }
 
@@ -199,48 +190,26 @@ void runSimulation(const Input &input, const RunConfig &config) {
     }
 }
 
-// Prints an error message on stderr, from rank 0 only: every process
-// parses the same input, so they would all print the same message.
-void reportError(const std::string &message) {
-    if (isRootProcess()) {
-        std::cerr << message << "\n";
+// Runs the program with the given arguments: --help or a simulation.
+void runDriver(int argc, char *argv[]) {
+    const RunConfig config = parseArgs(argc, argv);
+    if (!config.helpRequested) {
+        runSimulation(parseInputFile(config.inputPath), config);
+    } else if (isRootProcess()) {
+        std::cout << usageMessage(argv[0]) << "\n";
     }
 }
 
-// Parses the CLI and input file, runs the simulation, and returns
-// 1 with a message on stderr if any of these steps fails.
+// Runs the program; returns 1 with a message on stderr if it fails. Rank 0
+// alone prints it: the processes read the same input and fail together.
 int main(int argc, char *argv[]) {
     const MpiSession mpi(argc, argv);
-    RunConfig config;
     try {
-        config = parseArgs(argc, argv);
+        runDriver(argc, argv);
     } catch (const std::exception &error) {
-        reportError(error.what());
-        return 1;
-    }
-    if (config.helpRequested) {
         if (isRootProcess()) {
-            std::cout << usageMessage(argv[0]) << "\n";
+            std::cerr << "error: " << error.what() << "\n";
         }
-        return 0;
-    }
-
-    Input input;
-    try {
-        input = parseInputFile(config.inputPath);
-    } catch (const std::exception &error) {
-        reportError(std::string("error: ") + error.what());
-        return 1;
-    }
-
-    try {
-        runSimulation(input, config);
-    } catch (const H5::Exception &) {
-        reportError("HDF5 error while writing '" + config.outputPath +
-                    config.groupName + "'");
-        return 1;
-    } catch (const std::exception &error) {
-        reportError(std::string("error: ") + error.what());
         return 1;
     }
     return 0;

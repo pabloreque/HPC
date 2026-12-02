@@ -14,9 +14,9 @@ The hybrid-model settings and their checks are in input_hybrid.hpp.
 #include <optional>
 #include <vector>
 
-#include "particle_boris.hpp"
 #include "input_hybrid.hpp"
 #include "input_parse.hpp"
+#include "particle_boris.hpp"
 #include "vector3.hpp"
 
 struct Input {

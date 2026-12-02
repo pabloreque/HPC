@@ -96,7 +96,7 @@ One HDF5 group per run. Its attributes are `mode` and the input settings. In eve
 
 - **Snapshots** are taken every `output_every` steps, plus the last step. Use a multiple of `output_every` as `steps` if the times must be evenly spaced (e.g. for a Fourier transform in time).
 - **Left-out attributes**: `density` or `vth` when a profile replaces it (the initial values are in the first snapshot), and `wave_branch` when there is no wave.
-- **Failures**: an output file that cannot be written is reported before the run. A hybrid run that blows up (its energy is not a finite number) stops with an error and writes nothing.
+- **Failures**: an output file that cannot be written is reported before the run. Results are written to `results.h5.part`, which replaces `results.h5` only once it is complete, so a failed write never damages earlier results. A hybrid run that blows up (its energy is not a finite number) stops with an error and writes nothing.
 
 ## Examples
 

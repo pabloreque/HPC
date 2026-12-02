@@ -14,10 +14,10 @@ plasma) whose analytic frequency is waveFrequency() in particle_loader.hpp.
 #include <string>
 #include <utility>
 
-#include "particle_boris.hpp"
 #include "grid.hpp"
-#include "run_hybrid_step.hpp"
+#include "particle_boris.hpp"
 #include "particle_loader.hpp"
+#include "run_hybrid_step.hpp"
 #include "vector3.hpp"
 
 // Normalized units: charge = mass = 1, |B| = 1, so the cyclotron angular

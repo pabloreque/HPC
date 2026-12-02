@@ -21,9 +21,9 @@ u = (sum q w v S) / (sum q w S).
 #include <cstddef>
 #include <vector>
 
+#include "grid.hpp"
 #include "particle_boris.hpp"
 #include "run_mpi.hpp"
-#include "grid.hpp"
 #include "vector3.hpp"
 
 // Densities below this are clamped before dividing by them, so an empty

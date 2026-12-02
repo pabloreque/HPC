@@ -22,56 +22,15 @@ inline bool hasH5Suffix(const std::string &arg) {
     return std::filesystem::path(arg).extension() == ".h5";
 }
 
-// Positionals are the plain arguments after the input file (not options like
-// --group): at most [output.h5] and [group].
+// Positionals are the arguments after the input file: [output.h5] [group].
 constexpr int kMaxPositionals = 2;
 
-// Throws runtime_error if the number of positionals exceeds the limit.
-inline void checkPositionalLimit(const std::string &arg, int count) {
-    if (count > kMaxPositionals) {
-        throw std::runtime_error("error: unexpected argument '" + arg + "'");
-    }
-}
-
-// Stores one positional: the output path first, then the group.
-inline void applyPositional(RunConfig &config, const std::string &arg,
-                            int &positionalCount) {
-    ++positionalCount;
-    checkPositionalLimit(arg, positionalCount);
-    if (positionalCount > 1) {
-        config.groupName = arg;
-        return;
-    }
+// The output path in 'arg'. Throws runtime_error unless it ends in ".h5".
+inline std::string checkedOutputPath(const std::string &arg) {
     if (!hasH5Suffix(arg)) {
-        throw std::runtime_error("error: output file '" + arg +
-                                 "' must end in .h5");
+        throw std::runtime_error("output file '" + arg + "' must end in .h5");
     }
-    config.outputPath = arg;
-}
-
-// Reads the value following "--group" at argv[i]. Returns 1, the extra
-// argv entry consumed.
-inline int applyGroupOption(RunConfig &config, int i, int argc, char *argv[]) {
-    if (i + 1 >= argc) {
-        throw std::runtime_error("error: --group needs a value");
-    }
-    config.groupName = argv[i + 1];
-    return 1;
-}
-
-// Consumes one option or positional at argv[i]. Returns extra argv entries
-// consumed (1 for "--group <value>", 0 otherwise).
-inline int applyArg(RunConfig &config, int i, int argc, char *argv[],
-                    int &positionalCount) {
-    const std::string arg = argv[i];
-    if (arg == "--group") {
-        return applyGroupOption(config, i, argc, argv);
-    }
-    if (arg.rfind("--", 0) == 0) {
-        throw std::runtime_error("error: unknown option '" + arg + "'");
-    }
-    applyPositional(config, arg, positionalCount);
-    return 0;
+    return arg;
 }
 
 // The group name with its leading '/'. Throws runtime_error unless it is
@@ -80,7 +39,7 @@ inline std::string normalizedGroupName(const std::string &groupName) {
     const bool hasSlash = !groupName.empty() && groupName.front() == '/';
     const std::string name = hasSlash ? groupName.substr(1) : groupName;
     if (name.empty() || name.find('/') != std::string::npos) {
-        throw std::runtime_error("error: bad group '" + groupName +
+        throw std::runtime_error("bad group '" + groupName +
                                  "', expected one name such as /run");
     }
     return "/" + name;
@@ -89,15 +48,30 @@ inline std::string normalizedGroupName(const std::string &groupName) {
 // Builds the usage text shown by --help or without an input file.
 inline std::string usageMessage(const std::string &program) {
     return "Usage: " + program + " <input.ini> [output.h5] [group]\n" +
-           "       " + program + " <input.ini> [output.h5] --group <group>";
+           "Defaults: output.h5 = results.h5, group = /trajectory";
 }
 
-// Parses argv into a RunConfig. Throws runtime_error carrying the complete
-// message to print: bare usage text when args are missing, "error: ..."
-// lines for bad options. Defaults: output "results.h5", group "/trajectory".
+// Stores the argument number 'position' after the input file.
+inline void applyPositional(RunConfig &config, const std::string &arg,
+                            int position) {
+    if (arg.rfind("--", 0) == 0) {
+        throw std::runtime_error("unknown option '" + arg + "'");
+    }
+    if (position >= kMaxPositionals) {
+        throw std::runtime_error("unexpected argument '" + arg + "'");
+    }
+    if (position == 0) {
+        config.outputPath = checkedOutputPath(arg);
+    } else {
+        config.groupName = normalizedGroupName(arg);
+    }
+}
+
+// Parses argv into a RunConfig. Throws runtime_error on bad arguments.
 inline RunConfig parseArgs(int argc, char *argv[]) {
     if (argc < 2) {
-        throw std::runtime_error(usageMessage(argv[0]));
+        throw std::runtime_error("missing input file\n" +
+                                 usageMessage(argv[0]));
     }
     RunConfig config;
     config.inputPath = argv[1];
@@ -105,10 +79,8 @@ inline RunConfig parseArgs(int argc, char *argv[]) {
         config.helpRequested = true;
         return config;
     }
-    int positionalCount = 0;
     for (int i = 2; i < argc; ++i) {
-        i += applyArg(config, i, argc, argv, positionalCount);
+        applyPositional(config, argv[i], i - 2);
     }
-    config.groupName = normalizedGroupName(config.groupName);
     return config;
 }

@@ -12,10 +12,10 @@ always hold the same quantities under the same names.
 #include <cstddef>
 #include <vector>
 
-#include "output_diagnostics.hpp"
 #include "grid.hpp"
-#include "run_hybrid_step.hpp"
 #include "grid_shape.hpp"
+#include "output_diagnostics.hpp"
+#include "run_hybrid_step.hpp"
 
 // Grid quantities and energies saved at one output time.
 struct FieldSnapshot {

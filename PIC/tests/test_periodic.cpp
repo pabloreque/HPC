@@ -11,11 +11,11 @@ Catch2 tests of the periodic boundaries (src/grid.hpp, pusher).
 #include <limits>
 #include <stdexcept>
 
-#include "particle_boris.hpp"
 #include "grid.hpp"
+#include "particle_boris.hpp"
+#include "particle_trajectory.hpp"
 #include "scenarios.hpp"
 #include "tolerances.hpp"
-#include "particle_trajectory.hpp"
 
 // Operations of one Boris step plus its periodic wrap, rounded up: the
 // round-off budget per step of the folded trajectory.
