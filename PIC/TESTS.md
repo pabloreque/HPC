@@ -1,6 +1,6 @@
 # Tests
 
-The Catch2 suite (`tests/`, 56 test cases, plus 4 in `test_mpi.cpp` run on several MPI processes) checks the code against physics with a known answer: closed-form orbits, conservation laws, analytic dispersion relations, convergence orders and stability boundaries. Below is the physical motivation of each test and where each of its tolerances comes from.
+The Catch2 suite (`tests/`, 59 test cases, plus 4 in `test_mpi.cpp` run on several MPI processes) checks the code against physics with a known answer: closed-form orbits, conservation laws, analytic dispersion relations, convergence orders and stability boundaries. Below is the physical motivation of each test and where each of its tolerances comes from.
 
 Run them from `PIC/build`:
 
@@ -64,7 +64,7 @@ A property of the Boris step used below: the update $\vec v^{n+1} - \vec v^n = \
 
 ## Shape function (`test_shape.cpp`)
 
-The deposit and the gather use the linear (order-1 B-spline) shape. These tests check identities that the linear shape satisfies exactly, so all tolerances are round-off.
+The deposit and the gather use the linear (order-1 B-spline) shape. All but the sine test check identities that the linear shape satisfies exactly, so their tolerances are round-off.
 
 | Test | Physics |
 |---|---|
@@ -77,6 +77,9 @@ The deposit and the gather use the linear (order-1 B-spline) shape. These tests 
 | Linearity | Depositing two groups of particles together gives the sum of their separate deposits: each particle contributes independently. |
 | Shift by one cell | Moving every particle by $\Delta x$ (and folding it back across the seam) moves the density by one node, unchanged. Positions and weights are exact in binary, so the comparison is exact. |
 | Transpose of the deposit | $\sum_p q_p w_p\,E(x_p) = \sum_i \rho_i E_i$: interpolation uses the same weights as the deposit, so a particle exerts no force on itself and momentum is exchanged consistently between particles and fields. |
+| Weighted bulk velocity | $\vec u_i = \sum_p q_p w_p S_p\,\vec v_p / \sum_p q_p w_p S_p$, computed by hand for weights 1 and 3: $(\vec v_1 + 3\vec v_2)/4$ when both particles are at the same place, and $(\vec v_1 + 1.5\,\vec v_2)/2.5$ on the left node when the heavy one is half a cell away. An unweighted mean gives a different answer. All three components are checked. |
+| Sine | A straight line between nodes misses a curve by at most $\Delta x^2\max\lvert f''\rvert/8$. The error at the cell middles must stay below this bound at 16 cells, and fall by $2^2$ when $\Delta x$ is halved, on primal and dual nodes. Tolerance on the ratio: next-order terms, $2\cdot 4\,(k\Delta x)^2/6$. |
+| Dual nodes across the seam | The last dual node is at $L - \Delta x/2$ and the first at $\Delta x/2$, so $x = 0$ and $x = L$ lie halfway between them and $x = \pm\Delta x/4$ at a quarter and three quarters. |
 | Temperature | Two particles on a node with velocities $\vec u \pm v\,\hat x$ give bulk velocity $\vec u$ and $T = m v^2/3$; with $v = 0$ (a cold drifting beam) $T = 0$ however large $\vec u$: the bulk flow is not heat. Round-off relative to $m(\lvert\vec u\rvert^2 + v^2)$, since $T$ is a difference. |
 
 ## Initial load (`test_loader.cpp`)

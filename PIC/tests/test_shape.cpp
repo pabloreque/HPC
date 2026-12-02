@@ -9,6 +9,7 @@ deposition and field interpolation on the periodic Yee mesh.
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "grid.hpp"
@@ -58,6 +59,45 @@ Field linearField(double a, double b, Centering centering) {
         f.values[i] = a + b * nodePosition(i, centering, kGrid);
     }
     return f;
+}
+
+// Requires the bulk velocity of node i to equal 'expected' to round-off.
+void requireBulkVelocity(const Moments &moments, int i,
+                         const Vector3 &expected) {
+    CAPTURE(i);
+    // Largest particle speed component of the weighted-mean test.
+    const double velocityScale = 5.0;
+    // Two particles in the flux and two in the density, plus the division.
+    const double tolerance =
+        roundoffTolerance(4.0 * kShapeOperations + 1.0, velocityScale);
+    REQUIRE(moments.velocity.x.at(i) ==
+            Catch::Approx(expected.x).margin(tolerance));
+    REQUIRE(moments.velocity.y.at(i) ==
+            Catch::Approx(expected.y).margin(tolerance));
+    REQUIRE(moments.velocity.z.at(i) ==
+            Catch::Approx(expected.z).margin(tolerance));
+}
+
+// Box length and wavenumber (one wavelength) of the sine in the interpolation
+// convergence test.
+constexpr double kSineBoxLength = 1.0;
+constexpr double kSineK = kTwoPi / kSineBoxLength;
+
+// Largest error of interpolating sin(kx) to the middle of every cell, where
+// the straight line between two nodes is furthest from the curve.
+double sineInterpolationError(int nx, Centering centering) {
+    const Grid1D grid = makeGrid(nx, kSineBoxLength);
+    Field sine = makeField(centering, grid);
+    for (int i = 0; i < nx; ++i) {
+        sine.values[i] = std::sin(kSineK * nodePosition(i, centering, grid));
+    }
+    double largest = 0.0;
+    for (int i = 0; i < nx; ++i) {
+        const double x = nodePosition(i, opposite(centering), grid);
+        largest = std::max(largest, std::fabs(interpolate(sine, x, grid) -
+                                              std::sin(kSineK * x)));
+    }
+    return largest;
 }
 
 } // namespace
@@ -240,4 +280,70 @@ TEST_CASE("The temperature is the spread around the bulk velocity",
                 Catch::Approx(bulk.x).margin(
                     roundoffTolerance(2.0 * kShapeOperations, 1.0)));
     }
+}
+
+TEST_CASE("The bulk velocity is the mean weighted by particle and shape weight",
+          "[shape][deposit][bulk]") {
+    const Vector3 slow{1.0, -2.0, 4.0}, fast{5.0, 2.0, 0.0};
+    const Species proton{1.0, 1.0};
+    const double nodeThree = 3.0 * kGrid.dx;
+    const double insideCell = 3.25 * kGrid.dx;
+    const double cellMiddle = 3.5 * kGrid.dx;
+    // Same place, weights 1 and 3: u = (slow + 3 fast) / 4 on both nodes,
+    // whatever the fraction of the cell.
+    const Moments together =
+        depositMoments({Particle1D{insideCell, slow, proton, 1.0},
+                        Particle1D{insideCell, fast, proton, 3.0}},
+                       kGrid);
+    requireBulkVelocity(together, 3, Vector3{4.0, 1.0, 1.0});
+    requireBulkVelocity(together, 4, Vector3{4.0, 1.0, 1.0});
+    // 'fast' moved to the middle of the cell gives half of its weight to
+    // node 3: u_3 = (slow + 1.5 fast) / 2.5. Node 4 only sees 'fast'.
+    const Moments apart =
+        depositMoments({Particle1D{nodeThree, slow, proton, 1.0},
+                        Particle1D{cellMiddle, fast, proton, 3.0}},
+                       kGrid);
+    requireBulkVelocity(apart, 3, Vector3{3.4, 0.4, 1.6});
+    requireBulkVelocity(apart, 4, fast);
+}
+
+TEST_CASE("Interpolation of a sine converges at second order in dx",
+          "[shape][gather][convergence]") {
+    const int coarseCells = 16;
+    const double coarseDx = kSineBoxLength / coarseCells;
+    // Analytic reference: no reference error to subtract.
+    const double expected =
+        expectedConvergenceRatio(2, std::numeric_limits<double>::infinity());
+    const double tolerance =
+        convergenceRatioTolerance(2, spatialTruncation(kSineK, coarseDx));
+    // Upper bound of a linear interpolation error: dx^2 max|f''| / 8.
+    const double bound = coarseDx * coarseDx * kSineK * kSineK / 8.0;
+    for (Centering centering : {Centering::Primal, Centering::Dual}) {
+        CAPTURE(centering == Centering::Dual);
+        const double coarse = sineInterpolationError(coarseCells, centering);
+        const double fine = sineInterpolationError(2 * coarseCells, centering);
+        REQUIRE(coarse <= bound);
+        REQUIRE(coarse / fine == Catch::Approx(expected).margin(tolerance));
+    }
+}
+
+TEST_CASE("Dual interpolation joins nodes nx-1 and 0 across the seam",
+          "[shape][gather][periodic]") {
+    // The last dual node is at L - dx/2 and the first at dx/2, so x = 0 (or
+    // L) is halfway between them.
+    Field field = makeField(Centering::Dual, kGrid);
+    field.values[kGrid.nx - 1] = 1.0;
+    field.values[0] = 3.0;
+    const double quarterCell = 0.25 * kGrid.dx;
+    // The fraction of a cell is the difference of numbers of order nx.
+    const double tolerance =
+        roundoffTolerance(kShapeOperations, kGrid.nx * 3.0);
+    REQUIRE(interpolate(field, kGrid.length - quarterCell, kGrid) ==
+            Catch::Approx(1.5).margin(tolerance));
+    REQUIRE(interpolate(field, 0.0, kGrid) ==
+            Catch::Approx(2.0).margin(tolerance));
+    REQUIRE(interpolate(field, kGrid.length, kGrid) ==
+            Catch::Approx(2.0).margin(tolerance));
+    REQUIRE(interpolate(field, quarterCell, kGrid) ==
+            Catch::Approx(2.5).margin(tolerance));
 }
