@@ -105,15 +105,6 @@ inline Field addScaled(const Field &a, const Field &b, double scale) {
     return out;
 }
 
-// Returns -f, node by node.
-inline Field negated(const Field &f) {
-    Field out = f;
-    for (double &value : out.values) {
-        value = -value;
-    }
-    return out;
-}
-
 // Returns (a + b)/2 node by node: the time average of one field at two
 // time levels (same centering assumed).
 inline Field timeAverage(const Field &a, const Field &b) {
@@ -135,7 +126,7 @@ inline VecField timeAverage(const VecField &a, const VecField &b) {
 // (both primal, as the Yee layout of E).
 inline VecField ampere(const VecField &B, const Grid1D &grid) {
     VecField j = makeElectricField(grid);
-    j.y = negated(derivativeX(B.z, grid));
+    j.y = addScaled(j.y, derivativeX(B.z, grid), -1.0);
     j.z = derivativeX(B.y, grid);
     return j;
 }

@@ -2,6 +2,13 @@
 
 Sessions 2 and 3 are described in the [README](README.md) (tags `session-2` and `session-3-unstable`). Later work:
 
+## December 2 2026: Review, part 3 (field solver and initial load)
+
+- **Time step warning**. `timestepLimit` includes the resistivity `eta`; before, a large `eta` could blow up without a warning.
+- **Unresolved waves rejected**. `wave_mode` must be below `nx/2`; before, the grid silently held a different wave.
+- **Tests**. Ohm's law against values computed by hand, the stability limit with `eta`, the seed, the independence of the velocity components and the minimum density.
+- **Simplification**. `negated` is removed, and the constructor parameters of `ParticleLoader` no longer hide its members.
+
 ## December 2 2026: Review, part 2 (interpolation and deposit)
 
 - **Faster push**. `gatherFields` computes the linear weights once per centering instead of once per field component. Results are the same bit for bit.

@@ -157,13 +157,16 @@ constexpr double kIcnMinimumRadius = 1.75;
 
 // Approximate ICN (2 corrections) stability limit. The fastest grid mode,
 // k = 2/dx, oscillates as a whistler (omega ~ k^2 |B0|/n) and decays by
-// hyper-resistivity (rate nu k^4); dt*|nu k^4 + i omega| must stay inside
-// the ICN stability region (nu = 0: dt < n dx^2/(2|B0|)).
+// resistivity and hyper-resistivity (rate eta k^2 + nu k^4);
+// dt*|rate + i omega| must stay inside the ICN stability region (no
+// dissipation: dt < n dx^2/(2|B0|)).
 inline double timestepLimit(const Grid1D &grid, double B0, double density,
-                            double nu) {
+                            const ElectronModel &electrons) {
     const double k2 = 4.0 / (grid.dx * grid.dx);
     const double omega = k2 * B0 / density;
-    const double decay = nu * k2 * k2;
-    const double radius = nu > 0.0 ? kIcnMinimumRadius : kIcnOscillationRadius;
+    const double decay =
+        (electrons.resistivity + electrons.hyperResistivity * k2) * k2;
+    const double radius =
+        decay > 0.0 ? kIcnMinimumRadius : kIcnOscillationRadius;
     return radius / std::hypot(omega, decay);
 }

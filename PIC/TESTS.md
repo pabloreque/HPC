@@ -107,6 +107,9 @@ The measured errors divided by these estimates are 0.987, 0.997, 0.999, 1.000 fo
 | Weights follow the mesh, charge conserved | Each weight equals $n(x_p)/\text{ppc}$ within the linear-interpolation error $\Delta x^2\lvert n''\rvert/8$ (×2). The total charge equals the sum of the mesh density to round-off. | |
 | Warm load, 16 cells, 4000 per cell | 2 × smoothing + $5\sigma$: $n$ $2.6\times10^{-2}$, $\vec u$ $3.3\times10^{-2}$, $v_{th}$ $1.9\times10^{-2}$ | $1.3\times10^{-2}$, $9.3\times10^{-3}$, $7.7\times10^{-3}$ |
 | Noise $\propto 1/\sqrt{\text{ppc}}$, 64 cells, ppc = 125, 500, 2000, 8000 | Warm and cold loads share positions and weights, so $\vec u_\text{warm} - \vec u_\text{cold}$ is the thermal noise alone. A least-squares line through $\log(\text{RMS noise})$ vs $\log \text{ppc}$ must have slope $-1/2$. $\log$ RMS of $M$ Gaussian samples has standard deviation $\sigma = 1/\sqrt{2M}$, with $M = 3 n_x/2$ (neighbouring nodes share a cell, so only every other node counts). Slope: $-1/2 \pm 5\sigma/\sqrt{S_{xx}} = \pm 0.12$. Correlation: $r^2 \ge 1 - c\,\sigma^2/(S_{xx}/4)$, with $c = 28.7$ the $\chi^2_2$ value exceeded with the probability of $5\sigma$, so $r < -0.97$. | slope $-0.469$, $r = -0.9998$ |
+| Seed | The same seed gives the same draws and another seed gives different ones. Exact. | |
+| Independent components | The mean products of two velocity components vanish within $5/\sqrt N$ (in units of $v_{th}^2$). | |
+| Minimum density | Lowest value of the profile, or the uniform density. Exact. | |
 
 ## Input parser (`test_input.cpp`)
 
@@ -130,6 +133,7 @@ Each term of the field equations is checked on a sinusoid, whose exact derivativ
 | Ohm, ideal term | $\vec E = -\vec u\times\vec B$ for a uniform flow, exact to round-off. |
 | Ohm, pressure term | $E_x = -T_e\,\partial_x n/n$ on the dual nodes. |
 | Ohm, hyper-resistive term | $\vec E = -\nu\,\partial_x^2\vec j$. |
+| Ohm, by hand | All terms at once (ideal, Hall, pressure, resistive) on linear profiles, with $n \ne 1$, at one node, against values computed by hand. Round-off. |
 | Uniform equilibrium | A uniform plasma in a uniform $\vec B$ has $\vec E = 0$ and stays at rest for 50 steps, with $\vec B$ unchanged bit for bit. The tolerance on $\vec E$ is round-off. Its largest term is the pressure gradient that the deposit's round-off in $n$ produces over one cell, $T_e\,\delta n/\Delta x$. |
 
 ## Hybrid time step (`test_hybrid_step.cpp`)

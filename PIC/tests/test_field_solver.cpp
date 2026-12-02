@@ -204,6 +204,34 @@ TEST_CASE("Ohm's hyper-resistive term gives E = -nu d^2j/dx^2",
     REQUIRE(maxError(E.y, exact, grid) < spatialTolerance(2.0, grid.dx, 0.08));
 }
 
+TEST_CASE("Ohm's law matches values computed by hand", "[fields][ohm]") {
+    // Linear profiles on dx = 1, checked at node 3 (far from the seam),
+    // where differences and averages of straight lines are exact.
+    const Grid1D grid = makeGrid(8, 8.0);
+    Moments moments = uniformMoments(1.0, {0.5, 0.2, 0.3}, grid);
+    moments.density = sampledField([](double x) { return 0.5 + 0.5 * x; },
+                                   Centering::Primal, grid);
+    VecField B = uniformB({1.5, 0.0, 0.0}, grid);
+    B.y = sampledField([](double x) { return 2.0 * x - 5.0; }, Centering::Dual,
+                       grid);
+    B.z = sampledField([](double x) { return 3.0 * x - 8.5; }, Centering::Dual,
+                       grid);
+    const ElectronModel electrons{0.9, 0.1, 0.7};
+    const VecField E = ohm(moments, B, electrons, grid);
+    // j = (0, -3, 2), lap(j) = 0. Node 3: n = 2, By = 1, Bz = 0.5 and
+    // v_e = u - j/n = (0.5, 1.7, -0.7). Node 4: n = 2.5 and
+    // v_e = (0.5, 1.4, -0.5). Between them: n = 2.25, By = Bz = 2 and
+    // v_e = (0.5, 1.55, -0.6).
+    // Ex = -(1.55*2 + 0.6*2) - 0.9*0.5/2.25 = -4.3 - 0.2.
+    // Ey = -(-0.7*1.5 - 0.5*0.5) + 0.1*(-3) = 1.3 - 0.3.
+    // Ez = -(0.5*1 - 1.7*1.5) + 0.1*2 = 2.05 + 0.2.
+    const double largestTerm = 8.0 * 2.0;
+    const double tolerance = roundoffTolerance(kOhmOperations, largestTerm);
+    REQUIRE(E.x.values[3] == Catch::Approx(-4.5).margin(tolerance));
+    REQUIRE(E.y.values[3] == Catch::Approx(1.0).margin(tolerance));
+    REQUIRE(E.z.values[3] == Catch::Approx(2.25).margin(tolerance));
+}
+
 TEST_CASE("A uniform equilibrium has E = 0 and stays exactly at rest",
           "[fields][equilibrium]") {
     const Grid1D grid = makeGrid(32, 8.0);

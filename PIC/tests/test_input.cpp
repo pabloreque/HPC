@@ -163,6 +163,7 @@ TEST_CASE("Input parser rejects inconsistent hybrid-mode files",
          {{"iterations=0"}, "iterations must be >= 1"},
          {{"nu=-0.1"}, "nu must be >= 0"},
          {{"wave_branch=X"}, "expected R or L"},
+         {{"wave_mode=32"}, "wave_mode must be < nx/2"},
          {{"wave_amplitude=0.1"}, "wave_amplitude needs wave_mode > 0"},
          {{"wave_mode=1", "density=2"}, "a wave needs density=1"}};
     for (const auto &[extra, expected] : cases) {

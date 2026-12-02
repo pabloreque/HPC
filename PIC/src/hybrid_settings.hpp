@@ -208,6 +208,9 @@ inline void validateWaveSettings(const HybridSettings &settings,
                 "wave_amplitude needs wave_mode > 0");
         return;
     }
+    // At nx/2 wavelengths or more the nodes sample a different, longer wave.
+    require(settings.wave.mode < 0.5 * settings.nx,
+            "wave_mode must be < nx/2 (shorter waves do not fit the grid)");
     require(B0.x == 1.0 && B0.y == 0.0 && B0.z == 0.0,
             "a wave needs B=1 0 0 (normalized eigenmode)");
     require(settings.population.density == 1.0, "a wave needs density=1");

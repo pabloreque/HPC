@@ -340,7 +340,7 @@ void checkGridScaleAmplification(double nu) {
 // electrons) against the analytic ICN amplification, and returns it.
 double checkNyquistAmplification(double fraction, int iterations) {
     const Grid1D grid = makeGrid(kWaveCells, 2.0 * kPi);
-    const double dt = fraction * timestepLimit(grid, kB0, 1.0, 0.0);
+    const double dt = fraction * timestepLimit(grid, kB0, 1.0, {});
     HybridScenario scenario =
         perturbedScenario(HybridParameters{dt, iterations, {}}, kNyquistK);
     // At 2 cells per wavelength the Yee wavenumber is 2/dx.
@@ -356,11 +356,12 @@ double checkNyquistAmplification(double fraction, int iterations) {
 }
 
 // Exact ICN (2 corrections) stability limit of the Nyquist whistler on
-// 'grid' with hyper-resistivity nu: the dt at which |g| reaches 1, found
-// by bisection down to double precision.
-double exactStabilityLimit(const Grid1D &grid, double nu) {
+// 'grid' with the dissipation of 'electrons': the dt at which |g| reaches 1,
+// found by bisection down to double precision.
+double exactStabilityLimit(const Grid1D &grid, const ElectronModel &electrons) {
     const double k2 = 4.0 / (grid.dx * grid.dx);
-    const std::complex<double> lambda{nu * k2 * k2, k2};
+    const std::complex<double> lambda{
+        electrons.resistivity * k2 + electrons.hyperResistivity * k2 * k2, k2};
     // |g| <= 1 for small dt, and |g| >= 1 once |z| reaches the largest
     // radius of the stability region.
     double stable = 0.0;
@@ -516,23 +517,26 @@ TEST_CASE("Hyper-resistivity damps the R mode and drives the L mode at the "
 TEST_CASE("The timestep limit matches the ICN stability boundary",
           "[hybrid][stability]") {
     const Grid1D grid = makeGrid(kWaveCells, 2.0 * kPi);
-    // nu = 0: the classic whistler limit n dx^2 / (2|B0|), which is the
+    // No dissipation: the classic whistler limit n dx^2 / (2|B0|), which is the
     // exact boundary.
     const double whistlerLimit = grid.dx * grid.dx / 2.0;
     const double roundoff =
         roundoffTolerance(kDispersionOperations, whistlerLimit);
-    REQUIRE(timestepLimit(grid, 1.0, 1.0, 0.0) ==
+    REQUIRE(timestepLimit(grid, 1.0, 1.0, {}) ==
             Catch::Approx(whistlerLimit).margin(roundoff));
-    REQUIRE(exactStabilityLimit(grid, 0.0) ==
+    REQUIRE(exactStabilityLimit(grid, {}) ==
             Catch::Approx(whistlerLimit).margin(roundoff));
-    // With nu > 0 the boundary radius along the ray of nu k^4 + i omega
+    // With dissipation the boundary radius along the ray of rate + i omega
     // lies between kIcnMinimumRadius and kIcnOscillationRadius, so the
     // estimate (radius kIcnMinimumRadius) stays below it by at most their
     // ratio.
-    for (const double nu : {0.002, 0.005, 0.01}) {
-        CAPTURE(nu);
-        const double limit = timestepLimit(grid, 1.0, 1.0, nu);
-        const double exact = exactStabilityLimit(grid, nu);
+    const std::vector<ElectronModel> models = {
+        {0.0, 0.0, 0.002}, {0.0, 0.0, 0.005}, {0.0, 0.0, 0.01},
+        {0.0, 0.5, 0.0},   {0.0, 2.0, 0.0},   {0.0, 0.5, 0.005}};
+    for (const ElectronModel &electrons : models) {
+        CAPTURE(electrons.resistivity, electrons.hyperResistivity);
+        const double limit = timestepLimit(grid, 1.0, 1.0, electrons);
+        const double exact = exactStabilityLimit(grid, electrons);
         REQUIRE(limit < exact);
         REQUIRE(limit > kIcnMinimumRadius / kIcnOscillationRadius * exact);
     }

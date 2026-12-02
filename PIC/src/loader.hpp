@@ -256,15 +256,16 @@ struct ParticleLoader {
     int ppc;
     std::mt19937 rng;
 
-    // Builds the loader of 'population' (and 'wave') on 'grid'.
+    // Builds the loader of 'population' (and its wave) on 'mesh'.
     ParticleLoader(const PopulationSettings &population,
-                   const WaveSettings &wave, const Grid1D &grid)
+                   const WaveSettings &waveSettings, const Grid1D &mesh)
         : density(
               scalarProfile(population.profiles.density, population.density)),
-          bulkVelocity(vectorProfile(population.profiles.bulkVelocity, grid)),
+          bulkVelocity(vectorProfile(population.profiles.bulkVelocity, mesh)),
           thermalSpeed(
               scalarProfile(population.profiles.thermalSpeed, population.vth)),
-          wave(wave), grid(grid), ppc(population.ppc), rng(population.seed) {
+          wave(waveSettings), grid(mesh), ppc(population.ppc),
+          rng(population.seed) {
     }
 
     // Loads one proton at x.

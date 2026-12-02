@@ -182,22 +182,23 @@ inline double hybridTimestepLimit(const Input &input, const Grid1D &grid) {
     const HybridSettings &settings = *input.hybrid;
     return timestepLimit(grid, norm(input.B),
                          minimumDensity(settings.population),
-                         settings.electrons.hyperResistivity);
+                         settings.electrons);
 }
 
 // Warning if dt exceeds the approximate stability limit of the grid-scale
-// whistler and hyper-resistive damping; empty otherwise.
+// whistler and resistive damping; empty otherwise.
 inline std::string timestepWarning(const Input &input, const Grid1D &grid) {
     const double limit = hybridTimestepLimit(input, grid);
     if (input.dt <= limit) {
         return "";
     }
+    const ElectronModel &electrons = input.hybrid->electrons;
+    const bool dissipative =
+        electrons.resistivity > 0.0 || electrons.hyperResistivity > 0.0;
     std::ostringstream message;
     message << "dt=" << input.dt << " exceeds the stability limit ~" << limit
             << " (grid whistler"
-            << (input.hybrid->electrons.hyperResistivity > 0.0
-                    ? " + hyper-resistivity)"
-                    : ", n dx^2 / 2|B0|)");
+            << (dissipative ? " + resistive damping)" : ", n dx^2 / 2|B0|)");
     return message.str();
 }
 

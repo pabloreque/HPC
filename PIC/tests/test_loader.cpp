@@ -401,3 +401,40 @@ TEST_CASE("Thermal noise of the bulk velocity falls as 1/sqrt(ppc)",
     const double minimumR2 = 1.0 - residual / (0.25 * spreadOfLogPpc);
     REQUIRE(fit.correlation < -std::sqrt(minimumR2));
 }
+
+TEST_CASE("The seed selects the thermal draws", "[loader]") {
+    const Grid1D grid = makeGrid(4, kBoxLength);
+    const auto firstVelocity = [&grid](unsigned seed) {
+        const PopulationSettings population{2, 1.0, 0.1, seed};
+        return loadPlasma(population, WaveSettings{}, grid).front().velocity.x;
+    };
+    REQUIRE(firstVelocity(1) == firstVelocity(1));
+    REQUIRE(firstVelocity(1) != firstVelocity(2));
+}
+
+TEST_CASE("The thermal velocity components are independent", "[loader]") {
+    const Grid1D grid = makeGrid(16, kBoxLength);
+    const PopulationSettings population{1000, 1.0, 0.1, 1};
+    const std::vector<Particle1D> particles =
+        loadPlasma(population, WaveSettings{}, grid);
+    // With unit-variance draws each mean product has standard deviation
+    // 1/sqrt(N) if the two components are independent.
+    Vector3 meanProducts;
+    const double count = static_cast<double>(particles.size());
+    for (const Particle1D &p : particles) {
+        const Vector3 v = (1.0 / population.vth) * p.velocity;
+        meanProducts = meanProducts +
+                       (1.0 / count) * Vector3{v.x * v.y, v.y * v.z, v.z * v.x};
+    }
+    const double tolerance = kNoiseSigmas / std::sqrt(count);
+    REQUIRE(std::fabs(meanProducts.x) < tolerance);
+    REQUIRE(std::fabs(meanProducts.y) < tolerance);
+    REQUIRE(std::fabs(meanProducts.z) < tolerance);
+}
+
+TEST_CASE("The minimum density is the lowest of the profile", "[loader]") {
+    PopulationSettings population{1, 2.0, 0.0, 1};
+    REQUIRE(minimumDensity(population) == 2.0);
+    population.profiles.density = {1.0, 0.25, 3.0};
+    REQUIRE(minimumDensity(population) == 0.25);
+}
