@@ -2,7 +2,7 @@
 Pablo Requeijo, November 26 2026.
 HPC coursework: PIC.
 Python module pic_prequeijo (pybind11): a second front end to the same
-simulation code as the C++ driver (src/simulation.hpp), returning NumPy
+simulation code as the C++ driver (src/run_simulation.hpp), returning NumPy
 arrays named like the driver's HDF5 datasets.
 
   import pic_prequeijo as pic
@@ -33,20 +33,20 @@ Every array returned is a copy: modifying it does not change the run.
 #include <variant>
 #include <vector>
 
-#include "boris_pusher.hpp"
-#include "diagnostics.hpp"
+#include "particle_boris.hpp"
+#include "output_diagnostics.hpp"
 #include "grid.hpp"
-#include "hdf5_writer.hpp"
-#include "hybrid_settings.hpp"
-#include "hybrid_step.hpp"
+#include "output_hdf5.hpp"
+#include "input_hybrid.hpp"
+#include "run_hybrid_step.hpp"
 #include "input_file.hpp"
-#include "loader.hpp"
-#include "parse.hpp"
-#include "profile_file.hpp"
-#include "settings_table.hpp"
-#include "simulation.hpp"
-#include "snapshot.hpp"
-#include "trajectory.hpp"
+#include "particle_loader.hpp"
+#include "input_parse.hpp"
+#include "input_profile.hpp"
+#include "input_settings.hpp"
+#include "run_simulation.hpp"
+#include "output_snapshot.hpp"
+#include "particle_trajectory.hpp"
 #include "vector3.hpp"
 
 namespace py = pybind11;
@@ -555,7 +555,7 @@ constexpr const char *kDiscreteWaveFrequencyDoc = R"doc(
 Eigenfrequency of the parallel R or L wave on the discrete scheme of this
 code: the roots of omega^2 + (K^2 - sigma) omega - K^2 = 0, with the Yee
 wavenumber K = (2/dx) sin(k dx/2) and the linear-shape ion response
-deficit sigma = 4 sin^2(k dx/2) (1/6 + 1/(12 ppc^2)) (src/loader.hpp).
+deficit sigma = 4 sin^2(k dx/2) (1/6 + 1/(12 ppc^2)) (src/particle_loader.hpp).
 It is the exact linear dispersion of the code's spatial discretization
 for cold ions loaded by the driver (evenly spaced), and tends to
 wave_frequency as dx -> 0.

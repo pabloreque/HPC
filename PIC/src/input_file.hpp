@@ -9,11 +9,11 @@ Reader of .ini input files (see examples/).
   dt = 0.002
   ...
 
-Every key belongs to one section (settings_table.hpp lists them); inside a
+Every key belongs to one section (input_settings.hpp lists them); inside a
 section the order does not matter. In test-particle mode each particle has
 its own section [particle_0], [particle_1], ... with q, m, x and v.
 A hybrid input may name a profile_file, read here into the initial moment
-profiles (format in profile_file.hpp); its path is relative to the input.
+profiles (format in input_profile.hpp); its path is relative to the input.
 
 Anything unexpected (unknown, repeated, misplaced or missing keys, bad
 values) fails with a message naming the file and, if possible, the line.
@@ -28,12 +28,12 @@ values) fails with a message naming the file and, if possible, the line.
 #include <string>
 #include <vector>
 
-#include "boris_pusher.hpp"
-#include "hybrid_settings.hpp"
+#include "particle_boris.hpp"
+#include "input_hybrid.hpp"
 #include "input.hpp"
-#include "parse.hpp"
-#include "profile_file.hpp"
-#include "settings_table.hpp"
+#include "input_parse.hpp"
+#include "input_profile.hpp"
+#include "input_settings.hpp"
 #include "vector3.hpp"
 
 // --- Sections and keys of the file ---------------------------------------

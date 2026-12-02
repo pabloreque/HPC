@@ -29,10 +29,10 @@ second-order accuracy of the scheme.
 #include <utility>
 #include <vector>
 
-#include "boris_pusher.hpp"
-#include "field_solver.hpp"
+#include "particle_boris.hpp"
+#include "grid_fields.hpp"
 #include "grid.hpp"
-#include "shape.hpp"
+#include "grid_shape.hpp"
 
 // Everything that evolves in time, at one time level: the fields, the
 // particles and their moments on the grid. With MPI, 'particles' is this

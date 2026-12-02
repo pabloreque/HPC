@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.14)
 project(PIC CXX)
 
+# --- General settings -------------------------------------------------------
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -8,37 +10,13 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
+include(FetchContent)
+
+# --- Dependencies -----------------------------------------------------------
+
 find_package(HDF5 REQUIRED COMPONENTS CXX)
 
-add_executable(pic_prequeijo src/main.cpp)
-target_include_directories(pic_prequeijo PRIVATE ${HDF5_INCLUDE_DIRS})
-target_link_libraries(pic_prequeijo PRIVATE ${HDF5_CXX_LIBRARIES})
-
-include(FetchContent)
-FetchContent_Declare(
-    Catch2
-    GIT_REPOSITORY https://github.com/catchorg/Catch2.git
-    GIT_TAG v3.5.4
-)
-FetchContent_MakeAvailable(Catch2)
-
-add_executable(pic_prequeijo_test tests/test_boris_pusher.cpp
-                                  tests/test_distribution.cpp
-                                  tests/test_input.cpp
-                                  tests/test_periodic.cpp
-                                  tests/test_shape.cpp
-                                  tests/test_loader.cpp
-                                  tests/test_field_solver.cpp
-                                  tests/test_hybrid_step.cpp)
-target_include_directories(pic_prequeijo_test PRIVATE src tests)
-target_link_libraries(pic_prequeijo_test PRIVATE Catch2::Catch2WithMain)
-
-list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
-include(CTest)
-include(Catch)
-catch_discover_tests(pic_prequeijo_test)
-
-# OpenMP threads for the particle push (pushAll, src/hybrid_step.hpp).
+# OpenMP threads for the particle push (pushAll, src/run_hybrid_step.hpp).
 # Without OpenMP the pragmas are ignored and everything runs serially.
 option(PIC_USE_OPENMP "Push particles on several threads with OpenMP" ON)
 if(PIC_USE_OPENMP)
@@ -48,17 +26,14 @@ if(PIC_USE_OPENMP)
     endif()
 endif()
 
-# Links 'target' to OpenMP when it is enabled and available.
-function(pic_link_openmp target)
-    if(PIC_USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(${target} PRIVATE OpenMP::OpenMP_CXX)
-    endif()
-endfunction()
+# Targets that push particles link to this to get OpenMP when it is enabled
+# and available; otherwise it is empty.
+add_library(pic_openmp INTERFACE)
+if(PIC_USE_OPENMP AND OpenMP_CXX_FOUND)
+    target_link_libraries(pic_openmp INTERFACE OpenMP::OpenMP_CXX)
+endif()
 
-pic_link_openmp(pic_prequeijo)
-pic_link_openmp(pic_prequeijo_test)
-
-# MPI particle decomposition (src/distribution.hpp) in the driver only: the
+# MPI particle decomposition (src/run_mpi.hpp) in the driver only: the
 # Python module and the serial Catch2 suite always run as one process.
 option(PIC_USE_MPI "Split the driver's particles among MPI processes" ON)
 if(PIC_USE_MPI)
@@ -68,10 +43,46 @@ if(PIC_USE_MPI)
     endif()
 endif()
 
+# --- Driver -----------------------------------------------------------------
+
+add_executable(pic_prequeijo src/main.cpp)
+target_include_directories(pic_prequeijo PRIVATE ${HDF5_INCLUDE_DIRS})
+target_link_libraries(pic_prequeijo PRIVATE ${HDF5_CXX_LIBRARIES} pic_openmp)
+
 if(PIC_USE_MPI AND MPI_CXX_FOUND)
     target_link_libraries(pic_prequeijo PRIVATE MPI::MPI_CXX)
     target_compile_definitions(pic_prequeijo PRIVATE PIC_USE_MPI)
+endif()
 
+# --- Tests ------------------------------------------------------------------
+
+FetchContent_Declare(
+    Catch2
+    GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+    GIT_TAG v3.5.4
+)
+FetchContent_MakeAvailable(Catch2)
+
+add_executable(pic_prequeijo_test
+    tests/test_boris_pusher.cpp
+    tests/test_distribution.cpp
+    tests/test_input.cpp
+    tests/test_periodic.cpp
+    tests/test_shape.cpp
+    tests/test_loader.cpp
+    tests/test_field_solver.cpp
+    tests/test_hybrid_step.cpp
+)
+target_include_directories(pic_prequeijo_test PRIVATE src tests)
+target_link_libraries(pic_prequeijo_test
+                      PRIVATE Catch2::Catch2WithMain pic_openmp)
+
+list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
+include(CTest)
+include(Catch)
+catch_discover_tests(pic_prequeijo_test)
+
+if(PIC_USE_MPI AND MPI_CXX_FOUND)
     # Checks of the distributed deposit and sums, run on several processes
     # (an uneven number, so the particles do not split evenly).
     set(PIC_MPI_TEST_PROCESSES 3 CACHE STRING "Processes of the MPI tests")
@@ -89,6 +100,8 @@ if(PIC_USE_MPI AND MPI_CXX_FOUND)
     # collective call: stop the test instead of hanging.
     set_tests_properties(mpi_distribution PROPERTIES TIMEOUT 120)
 endif()
+
+# --- Python module ----------------------------------------------------------
 
 # Python module pic_prequeijo (pybind11), built next to the executables.
 # Needs the Python headers; configure with the project venv active (or
@@ -108,8 +121,8 @@ if(PIC_BUILD_PYTHON)
                           OUTPUT_NAME pic_prequeijo)
     target_include_directories(pic_prequeijo_python
                                PRIVATE src ${HDF5_INCLUDE_DIRS})
-    target_link_libraries(pic_prequeijo_python PRIVATE ${HDF5_CXX_LIBRARIES})
-    pic_link_openmp(pic_prequeijo_python)
+    target_link_libraries(pic_prequeijo_python
+                          PRIVATE ${HDF5_CXX_LIBRARIES} pic_openmp)
 
     # The pytest suite checks the bindings against the C++ driver.
     add_test(NAME python_bindings

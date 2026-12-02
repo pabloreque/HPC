@@ -2,6 +2,10 @@
 
 Sessions 2 and 3 are described in the [README](README.md) (tags `session-2` and `session-3-unstable`). Later work:
 
+## December 2 2026: Source files grouped by name
+
+- The files of `src/` are renamed with the prefix of their group (`input`, `grid`, `particle`, `run`, `output`), without any change to the code. Older entries use the old names.
+
 ## December 2 2026: Review, part 5c (output format)
 
 - **One layout for test particles**. One or several particles are saved as `(times × particles)` tables with a single `t`, and `q`, `m` as arrays; `run_test_particles` returns the same as a dict. Old HDF5 files must be generated again.

@@ -8,11 +8,11 @@ Diagnostics of a hybrid state: energies and div B.
 #include <algorithm>
 #include <cmath>
 
-#include "boris_pusher.hpp"
-#include "distribution.hpp"
-#include "field_solver.hpp"
+#include "particle_boris.hpp"
+#include "run_mpi.hpp"
+#include "grid_fields.hpp"
 #include "grid.hpp"
-#include "hybrid_step.hpp"
+#include "run_hybrid_step.hpp"
 #include "vector3.hpp"
 
 // Magnetic energy sum(B^2/2) dx over the grid.

@@ -13,7 +13,7 @@ always use the same names.
 #include <optional>
 #include <vector>
 
-#include "boris_pusher.hpp"
+#include "particle_boris.hpp"
 #include "grid.hpp"
 #include "vector3.hpp"
 

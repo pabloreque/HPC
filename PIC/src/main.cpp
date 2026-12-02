@@ -7,12 +7,12 @@ Reads arbitrary initial conditions from an .ini input file (see examples/)
 and runs one of two modes (see input_file.hpp):
 - test-particle mode: Boris pusher in uniform static E/B, optionally in a
   periodic box; writes (times x particles) tables;
-- hybrid mode: self-consistent 1D hybrid PIC (hybrid_step.hpp); writes
+- hybrid mode: self-consistent 1D hybrid PIC (run_hybrid_step.hpp); writes
   snapshots of the fields, the ion moments and the energies.
 Results go to an HDF5 file under the requested group.
 
 With MPI (mpirun -np P), hybrid runs split the particles among the P
-processes (distribution.hpp); rank 0 prints and writes the file. The
+processes (run_mpi.hpp); rank 0 prints and writes the file. The
 time loop's wall-clock time is printed, for the scaling tests. Test-
 particle runs are not split: rank 0 runs them alone.
 
@@ -45,15 +45,15 @@ its own group (full list in README.md), e.g.:
 #include <string>
 #include <vector>
 
-#include "boris_pusher.hpp"
-#include "cli.hpp"
-#include "diagnostics.hpp"
-#include "distribution.hpp"
-#include "hdf5_writer.hpp"
-#include "hybrid_step.hpp"
+#include "particle_boris.hpp"
+#include "input_cli.hpp"
+#include "output_diagnostics.hpp"
+#include "run_mpi.hpp"
+#include "output_hdf5.hpp"
+#include "run_hybrid_step.hpp"
 #include "input_file.hpp"
-#include "simulation.hpp"
-#include "trajectory.hpp"
+#include "run_simulation.hpp"
+#include "particle_trajectory.hpp"
 #include "vector3.hpp"
 
 // Averages the velocity over all recorded samples.

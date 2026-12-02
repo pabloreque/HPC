@@ -25,11 +25,11 @@ leave the others waiting in a collective call.
 #include <cstddef>
 #include <vector>
 
-#include "distribution.hpp"
-#include "hybrid_step.hpp"
-#include "loader.hpp"
-#include "shape.hpp"
-#include "simulation.hpp"
+#include "run_mpi.hpp"
+#include "run_hybrid_step.hpp"
+#include "particle_loader.hpp"
+#include "grid_shape.hpp"
+#include "run_simulation.hpp"
 #include "tolerances.hpp"
 
 namespace {

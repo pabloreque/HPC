@@ -140,7 +140,7 @@ Each term of the field equations is checked on a sinusoid, whose exact derivativ
 
 These tests run the full PIC loop (push, deposit, Ohm, Faraday, ICN corrections) and compare it with the cold-plasma theory derived in [THEORY.md](THEORY.md). In normalized units $B_0 = n_0 = 1$, lengths are in $d_i$.
 
-**Discrete dispersion relation.** The eigenmode tests do not compare with the continuous frequency, but with the exact linear dispersion of the code's spatial discretization (`discreteWaveFrequency`, `src/loader.hpp`). Repeating the derivation of the README with the two discrete operators:
+**Discrete dispersion relation.** The eigenmode tests do not compare with the continuous frequency, but with the exact linear dispersion of the code's spatial discretization (`discreteWaveFrequency`, `src/particle_loader.hpp`). Repeating the derivation of the README with the two discrete operators:
 
 - the Yee curl, applied twice, sees $K = (2/\Delta x)\sin(k\Delta x/2)$ instead of $k$;
 - interpolating $\vec E$ to the ions and depositing their velocity back with the linear shape multiplies a grid mode by $1 - \sigma$. An ion at fraction $f$ of a cell sees $(1-f)E_i + fE_{i+1}$ and returns the same weights, so $\sigma = 4\sin^2(k\Delta x/2)\,\langle f(1-f)\rangle$. For the loader's evenly spaced ions, $f_q = (q+\tfrac12)/\text{ppc}$ gives $\langle f(1-f)\rangle = 1/6 + 1/(12\,\text{ppc}^2)$. This is exact because the ions of a parallel transverse wave never move along $x$.

@@ -7,16 +7,16 @@ range checks.
 Scope: what an input is, independent of where it comes from. The reader of
 input files (input_file.hpp) builds it from a file, the Python module
 (python/bindings.cpp) from keyword arguments; both end in the same checks.
-The hybrid-model settings and their checks are in hybrid_settings.hpp.
+The hybrid-model settings and their checks are in input_hybrid.hpp.
 */
 #pragma once
 
 #include <optional>
 #include <vector>
 
-#include "boris_pusher.hpp"
-#include "hybrid_settings.hpp"
-#include "parse.hpp"
+#include "particle_boris.hpp"
+#include "input_hybrid.hpp"
+#include "input_parse.hpp"
 #include "vector3.hpp"
 
 struct Input {

@@ -49,10 +49,10 @@ instead of a mix of R and L.
 #include <random>
 #include <vector>
 
-#include "boris_pusher.hpp"
-#include "field_solver.hpp"
+#include "particle_boris.hpp"
+#include "grid_fields.hpp"
 #include "grid.hpp"
-#include "shape.hpp"
+#include "grid_shape.hpp"
 #include "vector3.hpp"
 
 // Initial ion moments on the nx primal nodes x_i = i*dx. An empty vector

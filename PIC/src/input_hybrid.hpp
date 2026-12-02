@@ -5,7 +5,7 @@ Hybrid-model settings (grid, electron model, population, wave): the
 HybridSettings struct and its range checks.
 
 Scope: what the settings are and which values are valid, independent of
-where they come from. Their names and sections are in settings_table.hpp;
+where they come from. Their names and sections are in input_settings.hpp;
 the same checks serve the input file and the Python module.
 */
 #pragma once
@@ -16,9 +16,9 @@ the same checks serve the input file and the Python module.
 #include <string>
 #include <vector>
 
-#include "field_solver.hpp"
-#include "loader.hpp"
-#include "parse.hpp"
+#include "grid_fields.hpp"
+#include "particle_loader.hpp"
+#include "input_parse.hpp"
 #include "vector3.hpp"
 
 struct HybridSettings {
@@ -118,7 +118,8 @@ inline void validateProfiles(const NodeProfiles &profiles, int nx) {
     requireFiniteProfiles(profiles);
 }
 
-// The eigenmode relation in loader.hpp assumes B0 = (1, 0, 0) and n0 = 1.
+// The eigenmode relation in particle_loader.hpp assumes B0 = (1, 0, 0) and n0
+// = 1.
 inline void validateWaveSettings(const HybridSettings &settings,
                                  const Vector3 &B0) {
     require(settings.wave.mode >= 0, "wave_mode must be >= 0");

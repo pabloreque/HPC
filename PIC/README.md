@@ -2,16 +2,14 @@
 
 A particle-in-cell code in C++17, built up over the HPC course. It has two modes:
 
-- **Test particles**: charged particles moving in fixed, uniform electric and magnetic fields (Boris pusher, 3D).
-- **Hybrid PIC**: ions are particles, electrons are a massless fluid, and the fields respond to the plasma (one space dimension, three velocity and field components, periodic box).
+- **Test particles**: charged particles moving in fixed, uniform electric and magnetic fields (Boris pusher). Positions and velocities are 3D; there is no grid.
+- **Hybrid PIC (1D3V)**: proton ions are particles, electrons are a massless fluid, and the fields respond to the plasma. The grid is one-dimensional and periodic (only $x$); velocities and fields have three components ($x$, $y$, $z$), but depend only on $x$ ([limitations](#limitations)).
 
 It runs from the command line or from Python, and can use OpenMP threads and MPI processes.
 
-> The hybrid mode is still being validated. The last stable version is the tag `session-2`.
-
 More documents: [THEORY.md](THEORY.md) (derivations), [TESTS.md](TESTS.md) (what each test checks), [CHANGELOG.md](CHANGELOG.md).
 
-**Contents:** [Quick start](#quick-start) · [Examples](#examples) · [Input and output](#input-and-output) · [Python](#python) · [Model](#model) · [Numerical method](#numerical-method) · [Parallelism](#parallelism) · [Tests](#tests) · [Notebooks](#notebooks) · [Code layout](#code-layout)
+**Contents:** [Quick start](#quick-start) · [Input and output](#input-and-output) · [Examples](#examples) · [Python](#python) · [Model](#model) · [Numerical method](#numerical-method) · [Parallelism](#parallelism) · [Tests](#tests) · [Notebooks](#notebooks) · [Code layout](#code-layout) · [Limitations](#limitations)
 
 ## Quick start
 
@@ -22,66 +20,97 @@ cd PIC
 mkdir -p build && cd build
 cmake .. -DPython_EXECUTABLE=../../.venv/bin/python
 cmake --build .
-./pic_prequeijo ../examples/alfven_R.txt results.h5 /alfven_R
-ctest --output-on-failure
 ```
 
 | CMake option (all `ON` by default) | What it adds |
 |---|---|
-| `PIC_BUILD_PYTHON` | The Python module (needs the Python headers) |
+| `PIC_BUILD_PYTHON` | The Python module (needs the Python development files, `python3-dev` on Debian/Ubuntu) |
 | `PIC_USE_OPENMP` | Threads in the particle push |
 | `PIC_USE_MPI` | Several processes in the command-line program |
 
 If OpenMP or MPI is missing, CMake prints a warning and builds without it.
 
+## Input and output
+
+Full command: `./pic_prequeijo <input.ini> [output.h5] [group]`. The defaults are `results.h5` and `/trajectory`. The output name must end in `.h5`, and the group is a single name. Other groups of the file are kept; a group with the same name is replaced. `--help` shows the usage.
+
+### Input
+
+An `.ini` text file: `key = value` lines grouped in sections, with `#` comments. The order of the lines inside a section does not matter. `mode` in `[run]` chooses between the two modes:
+
+```ini
+[run]                    [run]
+mode = hybrid            mode = test_particles
+dt = 0.002               dt = 0.01
+steps = 15000            steps = 3000
+
+[grid]                   [fields]
+nx = 64                  E = 0 0 0
+length = 6.2832          B = 0 0 1
+
+[fields]                 [particle_0]
+B = 1 0 0                q = 1
+                         m = 1
+[ions]                   x = 0 0 0
+ppc = 4                  v = 1 0 0
+```
+
+(Two files side by side.) Unknown, repeated, misplaced or missing keys stop the program with a message.
+
+*Test particles*: one section per particle, `[particle_0]`, `[particle_1]`, ..., each with `q`, `m`, `x`, `v`. `length` is optional: it makes $x$ periodic.
+
+*Hybrid*: `E` and particles are rejected, because the code computes both.
+
+| Section | Key | Meaning | Default | Mode |
+|---|---|---|---|---|
+| `[run]` | `mode` | `hybrid` or `test_particles` | required | both |
+| | `dt`, `steps` | Time step and number of steps | required | both |
+| | `output_every` | Steps between snapshots | 1 | hybrid |
+| | `iterations` | Corrections per step | 2 | hybrid |
+| `[grid]` | `nx` | Number of cells | required | hybrid |
+| | `length` | Box length | required (hybrid), unbounded (test particles) | both |
+| `[fields]` | `B` | Magnetic field (hybrid: the initial one) | required | both |
+| | `E` | Electric field | required | test particles |
+| `[electrons]` | `Te`, `eta`, `nu` | Electron temperature, resistivity, hyper-resistivity | 0 | hybrid |
+| `[ions]` | `ppc` | Protons per cell | required | hybrid |
+| | `density`, `vth` | Uniform density and thermal speed | 1, 0 | hybrid |
+| | `profile_file` | Initial values node by node (below) | none | hybrid |
+| | `seed` | Seed of the random velocities | 1 | hybrid |
+| `[wave]` | `wave_mode`, `wave_amplitude` | Initial wave: wavelengths in the box (below `nx`/2) and amplitude; needs `B = 1 0 0`, `density = 1` and no profile | no wave | hybrid |
+| | `wave_branch` | `R` or `L` | `R` | hybrid |
+
+A profile file names its columns on the first line (any of `density ux uy uz vth`, in any order) and then has exactly `nx` rows. Its path is relative to the input file. A column replaces the uniform key and cannot be combined with it. Example: `examples/density_sine_profile.dat`.
+
+### Output
+
+One HDF5 group per run. Its attributes are `mode` and the input settings. In every 2D dataset the first axis is time.
+
+| Mode | Datasets | Shape |
+|---|---|---|
+| Test particles | `t` | (times) |
+| | `q`, `m` | (particles) |
+| | `x`, `y`, `z`, `vx`, `vy`, `vz` | (times × particles), also for one particle |
+| Hybrid | `t`, `energy_magnetic`, `energy_kinetic`, `energy_total` | (snapshots) |
+| | `x_primal`, `x_dual` | (`nx`) |
+| | `Ex Ey Ez Bx By Bz n ux uy uz Ti`, each with a `centering` attribute | (snapshots × `nx`) |
+
+- **Snapshots** are taken every `output_every` steps, plus the last step. Use a multiple of `output_every` as `steps` if the times must be evenly spaced (e.g. for a Fourier transform in time).
+- **Left-out attributes**: `density` or `vth` when a profile replaces it (the initial values are in the first snapshot), and `wave_branch` when there is no wave.
+- **Failures**: an output file that cannot be written is reported before the run. A hybrid run that blows up (its energy is not a finite number) stops with an error and writes nothing.
+
 ## Examples
 
-Run any of them with `./pic_prequeijo ../examples/NAME.txt results.h5 /NAME`.
+Run any of them with `./pic_prequeijo ../examples/NAME.ini results.h5 /NAME`.
 
 | Input | What it shows | Expected result |
 |---|---|---|
-| `cyclotron` | Circular motion in a magnetic field | Speed constant to ~1e-15, orbit within ~6e-5 of the exact circle |
-| `drift` | Circular motion plus E×B drift | Mean $v_y \approx -0.09996$ (exact: $-0.1$) |
+| `cyclotron` | Circular motion in a uniform, static magnetic field (E = 0) | Speed constant to ~1e-15, orbit within ~6e-5 of the exact circle |
+| `drift` | Circular motion plus E×B drift, in uniform, static E and B | Mean $v_y \approx -0.09996$ (exact: $-0.1$) |
 | `multi_cyclotron`, `multi_drift` | The same with 4 different particles | Each within ~1e-4 of its own exact orbit; same drift for all |
 | `periodic_drift` | E×B drift in a periodic box | $x$ stays in $[0, 4)$, 17 boundary crossings |
 | `alfven_R`, `alfven_L` | One R or L wave | Frequency within ~0.1 % of theory, energy conserved to ~1e-10, $\nabla\cdot\vec B = 0$ exactly |
 | `thermal_noise` | Waves excited by particle noise | Spectral power on the R and L curves |
 | `density_sine` | Ion acoustic wave from a density bump | $\omega = 0.0999$ (theory: $k\sqrt{T_e} = 0.1$) |
-
-## Input and output
-
-Full command: `./pic_prequeijo <input.txt> [output.h5] [group]`. The defaults are `results.h5` and `/trajectory`. An existing group is replaced.
-
-**Input.** A text file of `key=value` lines; `#` starts a comment. A line `nx=` selects the hybrid mode.
-
-*Test particles*: `dt`, `steps`, `E`, `B`, then `q=`, `m=`, `x=`, `v=` for each particle. Optional `length=` makes $x$ periodic.
-
-*Hybrid*: `E=` and explicit particles are rejected, because the code computes both.
-
-| Key | Meaning | Default |
-|---|---|---|
-| `dt`, `steps` | Time step and number of steps | required |
-| `nx`, `length` | Number of cells and box length | required |
-| `B` | Initial uniform magnetic field | required |
-| `ppc` | Protons per cell | required |
-| `iterations` | Corrections per step | 2 |
-| `output_every` | Steps between snapshots | 1 |
-| `Te`, `eta`, `nu` | Electron temperature, resistivity, hyper-resistivity | 0 |
-| `density`, `vth` | Uniform density and thermal speed | 1, 0 |
-| `profile_file` | Initial values node by node (below) | none |
-| `seed` | Seed of the random velocities | 1 |
-| `wave_mode`, `wave_amplitude`, `wave_branch` | Initial wave, `R` or `L`; needs `B=1 0 0`, `density=1` and no profile | no wave |
-
-A profile file names its columns on the first line (any of `n ux uy uz vth`, in any order) and then has exactly `nx` rows. Its path is relative to the input file. A column replaces the uniform key and cannot be combined with it. Example: `examples/density_sine_profile.txt`.
-
-**Output.** One HDF5 group per run, with the input settings stored as attributes.
-
-| Mode | Datasets |
-|---|---|
-| Test particles | `t`, `x`, `y`, `z`, `vx`, `vy`, `vz`, plus attributes `q`, `m` (one `particle_N` subgroup each if there are several) |
-| Hybrid | `t`, `x_primal`, `x_dual`, and `(snapshots × nx)` arrays `Ex Ey Ez Bx By Bz n ux uy uz Ti`, each with a `centering` attribute |
-
-When a profile replaces a uniform `density` or `vth`, that attribute is left out; the initial values are in the first snapshot.
 
 ## Python
 
@@ -92,22 +121,24 @@ import sys; sys.path.insert(0, "build")
 import numpy as np
 import pic_prequeijo as pic
 
-# Hybrid mode, from a .txt file or from keywords named like the .txt keys
-sim = pic.HybridSimulation.from_file("examples/alfven_R.txt")
+# Hybrid mode, from an input file or from keywords named like its keys.
+# density, vth, ux, uy, uz can be arrays with one value per node.
+sim = pic.HybridSimulation.from_file("examples/alfven_R.ini")
 sim = pic.HybridSimulation(nx=64, length=20 * np.pi, dt=0.05, steps=2600,
                            output_every=20, B=(1, 0, 0), Te=1, ppc=100,
                            density=1 + 0.01 * np.cos(0.1 * np.arange(64) * 20 * np.pi / 64))
 sim.run()               # up to steps=; sim.run(100) advances 100 more steps
-h = sim.history()       # dict: t, x_primal, x_dual, Ex..Ez, Bx..Bz, n, ux..uz, Ti
-sim.fields()            # the same quantities now, (nx,) each
+h = sim.history()       # dict with the datasets of the HDF5 file (see Output)
+sim.fields()            # the same quantities now
 sim.particles()         # x (N,), v (N, 3), weight (N,)
 sim.energies(), sim.max_div_b(), sim.time, sim.step, sim.timestep_limit
 sim.save("build/results.h5", "/density_sine")   # same layout as the driver
 
-# Test-particle mode: one dict (t, x, y, z, vx, vy, vz, q, m) per particle
-trajectories = pic.run_test_particles("examples/multi_drift.txt")
-trajectories = pic.run_test_particles(q=[1], m=[1], x=[[0, 0, 0]], v=[[1, 0, 0]],
-                                      E=(0, 0, 0), B=(0, 0, 1), dt=0.01, steps=1000)
+# Test-particle mode: one dict with the datasets of the HDF5 file;
+# run["x"][:, 2] is x(t) of particle 2
+run = pic.run_test_particles("examples/multi_drift.ini")
+run = pic.run_test_particles(q=[1], m=[1], x=[[0, 0, 0]], v=[[1, 0, 0]],
+                             E=(0, 0, 0), B=(0, 0, 1), dt=0.01, steps=1000)
 
 pic.wave_frequency(k, "R")   # analytic cold-plasma branch (scalar or array k)
 ```
@@ -130,19 +161,19 @@ where $n$ and $\vec u$ are the ion charge density and bulk velocity. $\vec E$ is
 
 ## Numerical method
 
-**Pusher** (`boris_pusher.hpp`). Boris step: half a drift, a full velocity update, half a drift.
+**Pusher** (`particle_boris.hpp`). Boris step: half a drift, a full velocity update, half a drift.
 
 **Grid** (`grid.hpp`). Yee mesh: $E_x, B_y, B_z$ are stored halfway between nodes (dual); $E_y, E_z, B_x, n, \vec u$ on the nodes (primal). Every derivative is then a second-order difference between two neighbours, and $\nabla\cdot\vec B$ keeps its initial value of zero exactly.
 
-**Particles and grid** (`shape.hpp`). Each particle shares its charge between its two nearest nodes by linear interpolation. The same weights bring $\vec E$ and $\vec B$ back to the particle. For a particle of charge $q_p$ and weight $w_p$,
+**Particles and grid** (`grid_shape.hpp`). Each particle shares its charge between its two nearest nodes by linear interpolation. The same weights bring $\vec E$ and $\vec B$ back to the particle. For a particle of charge $q_p$ and weight $w_p$,
 
 $$n_i = \sum_p q_p\, w_p\, S(x_p - x_i), \qquad \vec u_i = \frac{1}{n_i}\sum_p q_p\, w_p\, \vec v_p\, S(x_p - x_i).$$
 
 The ion temperature $T_i = \langle m|\vec v - \vec u|^2\rangle/3$ is computed only for the output.
 
-**Initial particles** (`loader.hpp`). Every cell gets `ppc` evenly spaced protons. The weight $n(x_p)/$`ppc` sets the density; velocities are the bulk velocity plus a random thermal part.
+**Initial particles** (`particle_loader.hpp`). Every cell gets `ppc` evenly spaced protons. The weight $n(x_p)/$`ppc` sets the density; velocities are the bulk velocity plus a random thermal part.
 
-**Time step** (`hybrid_step.hpp`). Moving the ions needs the fields at mid-step, but those depend on where the ions end up. The code guesses the new fields and then corrects the guess:
+**Time step** (`run_hybrid_step.hpp`). Moving the ions needs the fields at mid-step, but those depend on where the ions end up. The code guesses the new fields and then corrects the guess:
 
 ```
 predict:  B* = Faraday(B^n, E^n),  E* = Ohm(moments^n, B*)
@@ -153,7 +184,7 @@ repeat `iterations` times:
     B* = Faraday(B^n, Ebar),  E* = Ohm(moments*, B*)
 ```
 
-Two corrections give second-order accuracy; a third costs about 50 % more and does not raise the order ([why](THEORY.md#why-two-corrections)). One correction is unstable. The program warns when `dt` is too large; for $\nu = 0$ the limit is about $n\,dx^2/(2|B_0|)$ ([stability](THEORY.md#stability-of-the-time-step)).
+Two corrections give second-order accuracy; a third costs about 50 % more and does not raise the order ([why](THEORY.md#why-two-corrections)). One correction is unstable. The program warns when `dt` is too large; for $\eta = \nu = 0$ the limit is about $n\,dx^2/(2|B_0|)$ ([stability](THEORY.md#stability-of-the-time-step)).
 
 ## Parallelism
 
@@ -225,12 +256,16 @@ For the two session notebooks, run the examples they plot first. Shared plotting
 
 | Where | What |
 |---|---|
-| `src/boris_pusher.hpp`, `trajectory.hpp`, `vector3.hpp` | Pusher and test-particle orbits |
-| `src/grid.hpp`, `shape.hpp`, `field_solver.hpp` | Mesh, particle–grid transfers, field equations |
-| `src/hybrid_step.hpp`, `loader.hpp`, `simulation.hpp` | Time step, initial particles, run loop shared with Python |
-| `src/distribution.hpp` | MPI |
-| `src/input*.hpp`, `parse.hpp`, `profile_file.hpp`, `hybrid_settings.hpp`, `cli.hpp` | Reading the input |
-| `src/snapshot.hpp`, `hdf5_writer.hpp`, `main.cpp` | Output and main program |
+| `src/input*.hpp` | Reading and checking the input; every key is defined in `input_settings.hpp` |
+| `src/grid*.hpp` | Mesh, particle–grid transfers (`grid_shape.hpp`), field equations (`grid_fields.hpp`) |
+| `src/particle*.hpp` | Pusher, initial particles, test-particle orbits |
+| `src/run*.hpp` | Time step, run loop shared with Python, MPI |
+| `src/output*.hpp` | Snapshots, energies, HDF5 |
+| `src/main.cpp`, `vector3.hpp` | Main program, 3D vectors |
 | `python/` | Python module, its tests, notebook helpers, scaling script |
 | `tests/` | Catch2 tests |
-| `examples/` | Input files |
+| `examples/` | Input files (`.ini`) and data files (`.dat`) |
+
+## Limitations
+
+- **One space dimension**. The hybrid mode cannot describe oblique waves or 2D/3D structures such as reconnection.

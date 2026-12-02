@@ -1,7 +1,7 @@
 /*
 Pablo Requeijo, October 16 2026.
 Session 3, HPC coursework: hybrid PIC.
-Catch2 tests of the initial ion load (src/loader.hpp). Analytic moment
+Catch2 tests of the initial ion load (src/particle_loader.hpp). Analytic moment
 profiles n(x), u(x), vth(x) are sampled on the primal nodes, particles
 are loaded from them, and the deposited moments are compared with the
 analytic functions node by node.
@@ -22,8 +22,8 @@ draws, whose standard deviation is also derived below.
 #include <vector>
 
 #include "grid.hpp"
-#include "loader.hpp"
-#include "shape.hpp"
+#include "particle_loader.hpp"
+#include "grid_shape.hpp"
 #include "tolerances.hpp"
 
 namespace {

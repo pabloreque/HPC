@@ -1,7 +1,7 @@
 /*
 Pablo Requeijo, October 1 2026.
 Session 3, HPC coursework: hybrid PIC.
-Catch2 validation of the full hybrid PIC step (src/hybrid_step.hpp)
+Catch2 validation of the full hybrid PIC step (src/run_hybrid_step.hpp)
 against the analytic dispersion relation of parallel circularly
 polarized waves (ideal and hyper-resistive), plus the convergence order
 and the stability of the ICN scheme: a grid-scale perturbation must decay
@@ -24,10 +24,10 @@ each check and the origin of each tolerance.
 #include <omp.h>
 #endif
 
-#include "hybrid_step.hpp"
-#include "loader.hpp"
+#include "run_hybrid_step.hpp"
+#include "particle_loader.hpp"
 #include "scenarios.hpp"
-#include "simulation.hpp"
+#include "run_simulation.hpp"
 #include "tolerances.hpp"
 
 namespace {

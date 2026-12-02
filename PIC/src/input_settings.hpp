@@ -5,7 +5,7 @@ The table of input settings: every key is defined once, here, with its
 section, the modes that use it and where its value lives in Input.
 
 The input file reader (input_file.hpp), the Python keyword arguments
-(python/bindings.cpp) and the HDF5 attributes (hdf5_writer.hpp) all go
+(python/bindings.cpp) and the HDF5 attributes (output_hdf5.hpp) all go
 through this table, so a key has the same name and type in the three. To add
 a setting, add one line to settingsTable() and its range check to
 validateHybridSettings or validateRunSettings.
@@ -22,7 +22,7 @@ validateHybridSettings or validateRunSettings.
 #include <vector>
 
 #include "input.hpp"
-#include "parse.hpp"
+#include "input_parse.hpp"
 #include "vector3.hpp"
 
 using SettingValue = std::variant<int, double, Vector3, std::string>;

@@ -21,8 +21,8 @@ u = (sum q w v S) / (sum q w S).
 #include <cstddef>
 #include <vector>
 
-#include "boris_pusher.hpp"
-#include "distribution.hpp"
+#include "particle_boris.hpp"
+#include "run_mpi.hpp"
 #include "grid.hpp"
 #include "vector3.hpp"
 

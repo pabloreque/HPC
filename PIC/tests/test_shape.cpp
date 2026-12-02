@@ -1,7 +1,7 @@
 /*
 Pablo Requeijo, October 1 2026.
 Session 3, HPC coursework: hybrid PIC.
-Catch2 tests of the linear shape function (src/shape.hpp): moment
+Catch2 tests of the linear shape function (src/grid_shape.hpp): moment
 deposition and field interpolation on the periodic Yee mesh.
 */
 
@@ -13,8 +13,8 @@ deposition and field interpolation on the periodic Yee mesh.
 #include <vector>
 
 #include "grid.hpp"
-#include "loader.hpp"
-#include "shape.hpp"
+#include "particle_loader.hpp"
+#include "grid_shape.hpp"
 #include "tolerances.hpp"
 
 namespace {

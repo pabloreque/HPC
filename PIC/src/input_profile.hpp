@@ -12,8 +12,8 @@ order, followed by one row per primal node x_i = i*dx (exactly nx rows):
   ...
 
 Moments left out stay uniform (density=, u = 0, vth=). density must be > 0
-and vth >= 0. The result is a NodeProfiles (loader.hpp), the same arrays a
-Python front end could pass directly.
+and vth >= 0. The result is a NodeProfiles (particle_loader.hpp), the same
+arrays a Python front end could pass directly.
 */
 #pragma once
 
@@ -26,8 +26,8 @@ Python front end could pass directly.
 #include <string>
 #include <vector>
 
-#include "loader.hpp"
-#include "parse.hpp"
+#include "particle_loader.hpp"
+#include "input_parse.hpp"
 #include "vector3.hpp"
 
 constexpr std::array<const char *, 5> kProfileColumns = {"density", "ux", "uy",

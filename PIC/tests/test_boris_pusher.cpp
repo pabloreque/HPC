@@ -20,10 +20,10 @@ coincidence.
 #include <cstddef>
 #include <vector>
 
-#include "boris_pusher.hpp"
+#include "particle_boris.hpp"
 #include "scenarios.hpp"
 #include "tolerances.hpp"
-#include "trajectory.hpp"
+#include "particle_trajectory.hpp"
 #include "vector3.hpp"
 
 namespace {

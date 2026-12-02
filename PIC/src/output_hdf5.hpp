@@ -17,14 +17,14 @@ attributes, and file/group handling.
 #include <variant>
 #include <vector>
 
-#include "boris_pusher.hpp"
+#include "particle_boris.hpp"
 #include "grid.hpp"
-#include "hybrid_step.hpp"
+#include "run_hybrid_step.hpp"
 #include "input.hpp"
-#include "loader.hpp"
-#include "settings_table.hpp"
-#include "snapshot.hpp"
-#include "trajectory.hpp"
+#include "particle_loader.hpp"
+#include "input_settings.hpp"
+#include "output_snapshot.hpp"
+#include "particle_trajectory.hpp"
 #include "vector3.hpp"
 
 // Writes one 1D array of doubles to disk inside 'group'.

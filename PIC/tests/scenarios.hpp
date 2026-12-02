@@ -6,7 +6,7 @@ Test-only fixtures + analytic references.
 Session 2: special-case physical setups (cyclotron, coarse dt, E x B
 drift, periodic drift) plus their closed-form reference solutions.
 Session 3: hybrid PIC setups (circularly polarized eigenmode of a cold
-plasma) whose analytic frequency is waveFrequency() in loader.hpp.
+plasma) whose analytic frequency is waveFrequency() in particle_loader.hpp.
 */
 #pragma once
 
@@ -14,10 +14,10 @@ plasma) whose analytic frequency is waveFrequency() in loader.hpp.
 #include <string>
 #include <utility>
 
-#include "boris_pusher.hpp"
+#include "particle_boris.hpp"
 #include "grid.hpp"
-#include "hybrid_step.hpp"
-#include "loader.hpp"
+#include "run_hybrid_step.hpp"
+#include "particle_loader.hpp"
 #include "vector3.hpp"
 
 // Normalized units: charge = mass = 1, |B| = 1, so the cyclotron angular

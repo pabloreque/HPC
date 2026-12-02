@@ -37,7 +37,7 @@ a primal quantity differentiates onto dual nodes and vice versa.
 #include <vector>
 
 #include "grid.hpp"
-#include "shape.hpp"
+#include "grid_shape.hpp"
 
 struct ElectronModel {
     // Isothermal electron temperature Te (P_e = n*Te).

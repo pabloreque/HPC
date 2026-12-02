@@ -1,7 +1,7 @@
 /*
 Pablo Requeijo, December 2 2026.
 HPC coursework: PIC.
-Catch2 checks of the particle decomposition (src/distribution.hpp) that
+Catch2 checks of the particle decomposition (src/run_mpi.hpp) that
 need no MPI: the split of the particle indices among processes, and the
 single-process behaviour of the serial build. The sums over several
 processes are checked by tests/test_mpi.cpp, run with mpirun.
@@ -12,7 +12,7 @@ processes are checked by tests/test_mpi.cpp, run with mpirun.
 #include <cstddef>
 #include <vector>
 
-#include "distribution.hpp"
+#include "run_mpi.hpp"
 
 namespace {
 

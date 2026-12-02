@@ -1,7 +1,7 @@
 /*
 Pablo Requeijo, October 1 2026.
 Session 3, HPC coursework: hybrid PIC.
-Catch2 tests of the hybrid field equations (src/field_solver.hpp):
+Catch2 tests of the hybrid field equations (src/grid_fields.hpp):
 second-order Yee derivatives, Ampere/Faraday signs, div B, Ohm's law terms
 (ideal, pressure, hyper-resistive) and a uniform equilibrium that must stay
 exactly at rest.
@@ -15,10 +15,10 @@ exactly at rest.
 #include <limits>
 #include <vector>
 
-#include "field_solver.hpp"
+#include "grid_fields.hpp"
 #include "grid.hpp"
-#include "hybrid_step.hpp"
-#include "loader.hpp"
+#include "run_hybrid_step.hpp"
+#include "particle_loader.hpp"
 #include "scenarios.hpp"
 #include "tolerances.hpp"
 
