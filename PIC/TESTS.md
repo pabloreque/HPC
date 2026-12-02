@@ -1,6 +1,6 @@
 # Tests
 
-The Catch2 suite (`tests/`, 44 test cases) checks the code against physics with a known answer: closed-form orbits, conservation laws, analytic dispersion relations, convergence orders and stability boundaries. Below is the physical motivation of each test and where each of its tolerances comes from.
+The Catch2 suite (`tests/`, 47 test cases) checks the code against physics with a known answer: closed-form orbits, conservation laws, analytic dispersion relations, convergence orders and stability boundaries. Below is the physical motivation of each test and where each of its tolerances comes from.
 
 Run them from `PIC/build`:
 
@@ -151,3 +151,13 @@ The frequency tolerance is $2\,[(\omega\Delta t)^2/12 + 2\delta/(2\pi N)]$. The 
 | Long waves with small $\nu$ ($10^{-4}$, $10^{-3}$) | Hyper-resistivity acts as $\nu k^4$, so at $kd_i = 1$ the waves keep their discrete frequency, and their amplitude changes only at the slow analytic rate $e^{\gamma t}$. | As for the ideal modes, with $\delta + \eta'$ for the mismatch, plus the shift of the real frequency by $\nu$, $\lvert\mathrm{Re}\,\omega(\eta')/\omega - 1\rvert$ (second order in $\eta'$) | |
 | Grid-scale whistlers (4 cells per wavelength) | Without $\nu$ the wave survives, with only the ICN numerical damping $\lvert g\rvert^N$ (~83 %). $\nu = 10^{-3}$, harmless at $kd_i = 1$, removes it (~1 %). Both are compared with the analytic ICN amplification of the pure whistler, with the Yee wavenumber $(2/\Delta x)\sin(k\Delta x/2)$. | The pure-whistler formula leaves out the ions, which carry a fraction $1/(kd_i)^2$ of the response, so $\ln$ amplitude can differ by $N/(kd_i)^2$. Margin $2N/(kd_i)^2 = 0.48$ in $\ln$. | 0.005 and 0.053 in $\ln$ |
 | ICN stability at 2 cells per wavelength | The fastest grid whistler decays at $0.8\times$ the limit and grows at $1.2\times$ (2 corrections), and grows at any $\Delta t$ with 1 correction, each at the analytic amplification $\lvert g(i\omega\Delta t)\rvert^{10}$. | Ion response as above: $2\cdot10\,(\Delta x/2)^2 = 0.048$ in $\ln$. Verified: with 256 instead of 64 cells the deviations drop by 16, as $\Delta x^2$. | $\le 0.025$ in $\ln$ |
+
+## OpenMP particle push (`test_hybrid_step.cpp`, tag `[openmp]`)
+
+With OpenMP, `pushAll` splits the particles among threads (README, [Parallelism](README.md#parallelism-openmp)). Each particle only reads $\vec E$ and $\vec B$ and writes its own slot of the output, so the threaded push performs exactly the operations of the serial one, in the same order. The result must therefore be identical bit for bit, with no tolerance.
+
+| Test | Physics | Tolerance |
+|---|---|---|
+| Threaded push = serial push | R eigenmode on 1024 cells (4096 particles, above the serial threshold of 2048): `pushAll` against a serial loop of `pushParticle`, compared on position and all three velocity components. | Exact (0 mismatching particles) |
+
+Mutation check: sharing one temporary particle between the threads (a race condition) makes the test fail with 15 to 97 corrupted particles, a different number on every run.

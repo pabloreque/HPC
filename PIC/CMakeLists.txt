@@ -37,6 +37,26 @@ include(CTest)
 include(Catch)
 catch_discover_tests(pic_prequeijo_test)
 
+# OpenMP threads for the particle push (pushAll, src/hybrid_step.hpp).
+# Without OpenMP the pragmas are ignored and everything runs serially.
+option(PIC_USE_OPENMP "Push particles on several threads with OpenMP" ON)
+if(PIC_USE_OPENMP)
+    find_package(OpenMP COMPONENTS CXX)
+    if(NOT OpenMP_CXX_FOUND)
+        message(WARNING "OpenMP not found: the particle push runs serially")
+    endif()
+endif()
+
+# Links 'target' to OpenMP when it is enabled and available.
+function(pic_link_openmp target)
+    if(PIC_USE_OPENMP AND OpenMP_CXX_FOUND)
+        target_link_libraries(${target} PRIVATE OpenMP::OpenMP_CXX)
+    endif()
+endfunction()
+
+pic_link_openmp(pic_prequeijo)
+pic_link_openmp(pic_prequeijo_test)
+
 # Python module pic_prequeijo (pybind11), built next to the executables.
 # Needs the Python headers; configure with the project venv active (or
 # -DPython_EXECUTABLE=...) so that pytest, numpy and h5py are found.
@@ -56,6 +76,7 @@ if(PIC_BUILD_PYTHON)
     target_include_directories(pic_prequeijo_python
                                PRIVATE src ${HDF5_INCLUDE_DIRS})
     target_link_libraries(pic_prequeijo_python PRIVATE ${HDF5_CXX_LIBRARIES})
+    pic_link_openmp(pic_prequeijo_python)
 
     # The pytest suite checks the bindings against the C++ driver.
     add_test(NAME python_bindings

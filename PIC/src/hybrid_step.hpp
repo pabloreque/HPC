@@ -25,6 +25,7 @@ second-order accuracy of the scheme.
 #pragma once
 
 #include <cmath>
+#include <cstddef>
 #include <utility>
 #include <vector>
 
@@ -75,18 +76,39 @@ struct GridFieldSampler {
     }
 };
 
+// This constant defines the minimum number of particles for which the OpenMP
+// parallelization of the particle push is used. For more particles,
+// the OpenMP threads can cost more than the push itself.
+constexpr std::size_t kParallelPushMinParticles = 2048;
+// Particles handed to a thread at a time. Dynamic scheduling lets threads
+// on fast cores take more chunks than cores on slow ones. With an even static
+// split we would be waiting for the slowest thread.
+constexpr int kPushChunkParticles = 256;
+
+// Pushes one particle a Boris step in the grid fields and wraps its new
+// position into the periodic box.
+inline Particle1D pushParticle(const Particle1D &particle,
+                               const GridFieldSampler &sampler, double dt) {
+    Particle1D next = borisStep(particle, sampler, dt);
+    wrapPeriodicX(next.position, sampler.grid.length);
+    return next;
+}
+
 // Pushes every particle one Boris step in the grid fields E, B and wraps
-// the new positions into the periodic box.
+// the new positions into the periodic box. Particles are independent
+// (they only read E and B), so with OpenMP they are split among threads
+// and the result is bit for bit the serial one.
 inline std::vector<Particle1D> pushAll(const std::vector<Particle1D> &particles,
                                        const VecField &E, const VecField &B,
                                        const Grid1D &grid, double dt) {
     const GridFieldSampler sampler{E, B, grid};
-    std::vector<Particle1D> pushed;
-    pushed.reserve(particles.size());
-    for (const Particle1D &p : particles) {
-        Particle1D next = borisStep(p, sampler, dt);
-        wrapPeriodicX(next.position, grid.length);
-        pushed.push_back(next);
+    // Sized up front: each thread writes only its own slots, whereas
+    // push_back from several threads would race on the vector's size.
+    std::vector<Particle1D> pushed(particles.size());
+    const bool parallel = particles.size() >= kParallelPushMinParticles;
+#pragma omp parallel for schedule(dynamic, kPushChunkParticles) if (parallel)
+    for (std::size_t i = 0; i < particles.size(); ++i) {
+        pushed[i] = pushParticle(particles[i], sampler, dt);
     }
     return pushed;
 }

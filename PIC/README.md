@@ -121,6 +121,29 @@ On the mesh the same derivation gives $\omega^2 + (K^2 - \sigma)\,\omega - K^2 =
 
 **Validation.** The Catch2 suite checks each part (periodic folding, shape function, initial load, input, field solver, eigenmodes, hyper-resistivity, ICN order and stability) against an analytic reference; [TESTS.md](TESTS.md) gives the physics and the tolerance of each test. `analysis_session_3.ipynb` shows the same comparisons as plots.
 
+## Parallelism (OpenMP)
+
+The particle push is the only threaded part of the code. 
+Measured on `thermal_noise` (12 800 particles, one core), one hybrid step spends ~81 % of its time pushing particles (2 pushes of 456 µs), ~17 % depositing moments (2 × 97 µs) and ~2 % in Ohm's law and Faraday on the 128-node mesh.
+
+`pushAll` (`src/hybrid_step.hpp`) splits the particles among threads with `#pragma omp parallel for`:
+
+- **No race condition**: each particle only reads $\vec E$ and $\vec B$ (shared reads are safe) and writes its own slot of the output vector, sized beforehand (`push_back` from several threads would race on the vector's size).
+- **Bit-for-bit identical** to the serial push: every particle performs the same operations in the same order whatever thread runs it. The `[openmp]` test checks this, and the full HDF5 output of `thermal_noise` is identical with 1 and 22 threads.
+- **Serial below 2048 particles** (`kParallelPushMinParticles`): starting and joining the threads costs ~10–25 µs, more than pushing a few hundred particles (`alfven_R`, 256 particles: 9 µs serial, 22 µs on 16 threads).
+- **Dynamic schedule**, chunks of 256 particles: on a CPU mixing fast and slow cores (Intel Core Ultra 7 155H: P, E and LP-E cores), an even static split makes every thread wait for the slowest one.
+
+Choose the number of threads with `OMP_NUM_THREADS` (default: all logical cores). Measured on the Core Ultra 7 155H:
+
+| Threads | 1 | 2 | 4 | 8 | 16 |
+|---|---|---|---|---|---|
+| `pushAll`, 12 800 particles | 456 µs | 253 µs | 160 µs | 157 µs | 106 µs |
+| Whole `thermal_noise` run | 4.9 s | | 2.4 s | 2.3 s | 2.5 s |
+
+The whole run gains only ~2× (Amdahl's law): the deposit, the field solve and the output stay serial, so even an infinitely fast push could not do better than ~5×. The deposit is the next candidate, but threads would add to the same nodes (a race condition that needs atomics or one private mesh per thread), and the summation order, hence the round-off, would change with the number of threads.
+
+Configure with `-DPIC_USE_OPENMP=OFF` for a purely serial build; without an OpenMP compiler the pragmas are ignored and CMake prints a warning.
+
 ## Project layout
 
 ```
@@ -300,6 +323,10 @@ Session 3:
 ## Changelog
 
 Sessions 2 and 3 are described in their own sections above (tags `session-2` and `session-3-unstable`). Later work:
+
+### December 2 2026: OpenMP particle push
+
+- **Threaded push**. `pushAll` runs on several threads with OpenMP when there are at least 2048 particles; results are unchanged bit for bit. Option `PIC_USE_OPENMP` (default `ON`), linked to the driver, the tests and the Python module. See [Parallelism](#parallelism-openmp) for the profile, the scaling and the limits (Amdahl). New test `[openmp]`.
 
 ### November 26 2026: Python front end and discrete dispersion
 

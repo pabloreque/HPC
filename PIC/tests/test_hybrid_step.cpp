@@ -18,6 +18,7 @@ each check and the origin of each tolerance.
 #include <cstddef>
 #include <limits>
 #include <utility>
+#include <vector>
 
 #include "hybrid_step.hpp"
 #include "loader.hpp"
@@ -391,6 +392,30 @@ HybridScenario checkEigenmode(WaveBranch branch, double periods) {
     return scenario;
 }
 
+// Cells of the parallel push test: 4 particles per cell give 4096
+// particles, above kParallelPushMinParticles, so pushAll runs on several
+// threads when OpenMP is enabled.
+constexpr int kParallelPushCells = 1024;
+
+// Whether two particles have exactly the same position and velocity.
+bool identical(const Particle1D &a, const Particle1D &b) {
+    return a.position == b.position && a.velocity.x == b.velocity.x &&
+           a.velocity.y == b.velocity.y && a.velocity.z == b.velocity.z;
+}
+
+// Number of particles whose threaded push differs from a serial one.
+std::size_t countPushMismatches(const HybridState &state, double dt) {
+    const std::vector<Particle1D> threaded =
+        pushAll(state.particles, state.E, state.B, state.grid, dt);
+    const GridFieldSampler sampler{state.E, state.B, state.grid};
+    std::size_t mismatches = 0;
+    for (std::size_t i = 0; i < state.particles.size(); ++i) {
+        const Particle1D serial = pushParticle(state.particles[i], sampler, dt);
+        mismatches += identical(serial, threaded[i]) ? 0 : 1;
+    }
+    return mismatches;
+}
+
 } // namespace
 
 TEST_CASE("The R-mode (whistler) eigenmode has the frequency of the "
@@ -549,4 +574,14 @@ TEST_CASE("With one ICN correction a grid-scale perturbation grows even "
         CAPTURE(fraction);
         REQUIRE(checkNyquistAmplification(fraction, 1) > 1.0);
     }
+}
+
+TEST_CASE("The threaded particle push is bit for bit the serial one",
+          "[hybrid][openmp]") {
+    const HybridScenario scenario =
+        waveScenario(WaveBranch::R, kParallelPushCells, kWaveDt);
+    REQUIRE(scenario.state.particles.size() >= kParallelPushMinParticles);
+    // Particles are independent, so splitting them among threads changes
+    // neither the operations nor their order: no tolerance.
+    REQUIRE(countPushMismatches(scenario.state, kWaveDt) == 0);
 }
