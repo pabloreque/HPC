@@ -195,7 +195,7 @@ Two corrections give second-order accuracy; a third costs about 50 % more and do
 | Result | Identical for any number of threads (same executable) | Equal up to rounding |
 | Run | `OMP_NUM_THREADS=4 ./pic_prequeijo ...` | `mpirun -np 4 ./pic_prequeijo ...` |
 
-Why split the particles? In `thermal_noise` (12 800 particles, 128 cells) the push takes about 81 % of a step, the deposit 17 % and the fields 2 %.
+Why split the particles? In `thermal_noise` (12 800 particles, 128 cells) the push takes about 75 % of a step, the deposit 23 % and the fields 2 %.
 
 With both, keep processes × threads at or below the number of cores. Test-particle runs use one process.
 
@@ -205,9 +205,9 @@ Each particle only reads the fields and writes its own slot, so threads never wr
 
 | Threads | 1 | 4 | 8 | 16 | 22 |
 |---|---|---|---|---|---|
-| Full `thermal_noise` run (s) | 4.9 | 2.4 | 2.3 | 2.5 | 2.7 |
+| `thermal_noise` time loop (s) | 3.7 | 2.3 | 2.2 | 2.4 | 2.6 |
 
-The gain stops near 2× because the deposit stays serial: threads would add to the same nodes at once.
+The gain stops near 1.7× because the deposit stays serial: threads would add to the same nodes at once.
 
 ### MPI
 
@@ -229,10 +229,12 @@ Every process creates the same initial particles from the same seed and keeps it
 
 | Processes | 1 | 2 | 4 | 6 | 8 | 12 | 16 |
 |---|---|---|---|---|---|---|---|
-| Speedup, same problem | 1 | 1.7 | 3.2 | 4.3 | 3.7 | 4.1 | 4.3 |
-| Efficiency, problem grows with processes | 1 | 0.84 | 0.80 | 0.60 | 0.39 | 0.33 | 0.21 |
+| Speedup, same problem | 1 | 1.7 | 3.1 | 4.1 | 3.7 | 3.9 | 3.7 |
+| Efficiency, problem grows with processes | 1 | 0.84 | 0.80 | 0.60 | 0.39 | 0.31 | 0.20 |
 
-- **Up to 6 processes** (all on P-cores) Amdahl's law fits with a parallel fraction of 0.91, below the 0.98 of the profile. Likely causes, not measured separately: communication, lower clock speed with many busy cores, and shared memory.
+These are the best times of three measurements, which vary: the speedup on 6 processes was between 3.4 and 4.1.
+
+- **Up to 6 processes** (all on P-cores) Amdahl's law fits with a parallel fraction of 0.90, below the 0.98 of the profile. Likely causes, not measured separately: communication, lower clock speed with many busy cores, and shared memory.
 - **Beyond 6** the speedup stalls. Slower cores join with the same number of particles, so the fast ones probably wait for them.
 
 ## Tests

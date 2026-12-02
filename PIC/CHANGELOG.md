@@ -2,6 +2,10 @@
 
 Sessions 2 and 3 are described in the [README](README.md) (tags `session-2` and `session-3-unstable`). Later work:
 
+## December 2 2026: Review, part 7c (notebooks and timings)
+
+- The notebooks are run again with the current code, and `analysis_session_3.ipynb` uses the saved energies. The profile, OpenMP and MPI timings are measured again.
+
 ## December 2 2026: Review, part 7b (Python files)
 
 - **Split by topic**, without changes to the code: `bindings.cpp` into `bindings_arrays`, `bindings_hybrid`, `bindings_particles` and `bindings_waves`, and `test_bindings.py` into `test_hybrid`, `test_particles`, `test_waves` and `test_driver`.
