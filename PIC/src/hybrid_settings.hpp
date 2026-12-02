@@ -2,33 +2,11 @@
 Pablo Requeijo, October 1 2026.
 Session 3, HPC coursework: hybrid PIC.
 Hybrid-model settings (grid, electron model, population, wave): the
-HybridSettings struct, how each hybrid key fills it, and its range checks.
+HybridSettings struct and its range checks.
 
-Scope: this file knows the hybrid model, not the input file. It sees one
-key=value at a time and whole HybridSettings, never lines, paths or which
-keys appeared, so the same checks serve the .txt parser (input_file.hpp) and
-inputs built in memory (the Python module). Keys shared by both modes
-(dt, steps, B, length) and checks that depend on the file itself (required
-keys, key conflicts, reading profile_file) belong to input_file.hpp.
-
-An nx= line switches the input file to hybrid mode (see input_file.hpp):
-
-  nx            number of cells (the box length comes from length=)
-  iterations    ICN corrections per step (default 2)
-  output_every  field snapshot period in steps (default 1)
-  Te, eta       electron temperature and resistivity (default 0)
-  nu            hyper-resistivity (default 0)
-  ppc           particles per cell
-  density       uniform ion density (default 1)
-  vth           uniform thermal speed, per-component std dev (default 0:
-                cold)
-  profile_file  initial n, ux, uy, uz, vth on the nx primal nodes, as
-                named columns (format in profile_file.hpp); path relative
-                to the input file. A column excludes the matching uniform
-                key (density=, vth=).
-  seed          random seed of the thermal velocities (default 1)
-  wave_mode     wavelengths in the box of the eigenmode (default 0: none)
-  wave_amplitude, wave_branch (R or L)
+Scope: what the settings are and which values are valid, independent of
+where they come from. Their names and sections are in settings_table.hpp;
+the same checks serve the input file and the Python module.
 */
 #pragma once
 
@@ -66,88 +44,9 @@ inline WaveBranch parseWaveBranch(const std::string &value) {
     throw std::invalid_argument("bad value for 'wave_branch', expected R or L");
 }
 
-// Parses a non-negative integer seed. Throws invalid_argument otherwise.
-inline unsigned parseSeed(const std::string &value, const std::string &key) {
-    const int seed = parseInt(value, key);
-    // Read as int first: a negative value would silently wrap to a huge
-    // unsigned instead of being rejected.
-    require(seed >= 0, "seed must be >= 0");
-    return static_cast<unsigned>(seed);
-}
-
-// Handles nx, iterations, output_every, Te, eta, nu. Returns false
-// otherwise.
-inline bool applySolverKey(HybridSettings &settings, const std::string &key,
-                           const std::string &value) {
-    if (key == "nx") {
-        settings.nx = parseInt(value, key);
-    } else if (key == "iterations") {
-        settings.iterations = parseInt(value, key);
-    } else if (key == "output_every") {
-        settings.outputEvery = parseInt(value, key);
-    } else if (key == "Te") {
-        settings.electrons.temperature = parseDouble(value, key);
-    } else if (key == "eta") {
-        settings.electrons.resistivity = parseDouble(value, key);
-    } else if (key == "nu") {
-        settings.electrons.hyperResistivity = parseDouble(value, key);
-    } else {
-        return false;
-    }
-    return true;
-}
-
-// Handles ppc, density, vth, seed. Returns false otherwise.
-inline bool applyPopulationKey(PopulationSettings &population,
-                               const std::string &key,
-                               const std::string &value) {
-    if (key == "ppc") {
-        population.ppc = parseInt(value, key);
-    } else if (key == "density") {
-        population.density = parseDouble(value, key);
-    } else if (key == "vth") {
-        population.vth = parseDouble(value, key);
-    } else if (key == "seed") {
-        population.seed = parseSeed(value, key);
-    } else {
-        return false;
-    }
-    return true;
-}
-
-// Handles wave_mode, wave_amplitude, wave_branch. Returns false otherwise.
-inline bool applyWaveKey(WaveSettings &wave, const std::string &key,
-                         const std::string &value) {
-    if (key == "wave_mode") {
-        wave.mode = parseInt(value, key);
-    } else if (key == "wave_amplitude") {
-        wave.amplitude = parseDouble(value, key);
-    } else if (key == "wave_branch") {
-        wave.branch = parseWaveBranch(value);
-    } else {
-        return false;
-    }
-    return true;
-}
-
-// Handles profile_file. Returns false otherwise.
-inline bool applyProfileFileKey(HybridSettings &settings,
-                                const std::string &key,
-                                const std::string &value) {
-    if (key != "profile_file") {
-        return false;
-    }
-    settings.profileFile = value;
-    return true;
-}
-
-// Handles every hybrid-mode key. Returns false if 'key' is not one.
-inline bool applyHybridKey(HybridSettings &settings, const std::string &key,
-                           const std::string &value) {
-    return applySolverKey(settings, key, value) ||
-           applyProfileFileKey(settings, key, value) ||
-           applyPopulationKey(settings.population, key, value) ||
-           applyWaveKey(settings.wave, key, value);
+// Name of a branch, as written in wave_branch=.
+inline std::string branchName(WaveBranch branch) {
+    return branch == WaveBranch::R ? "R" : "L";
 }
 
 // Range checks of the grid, time scheme and electron model settings.
@@ -168,6 +67,7 @@ inline void validatePopulationSettings(const PopulationSettings &population) {
     require(population.ppc > 0, "ppc must be > 0");
     require(population.density > 0.0, "density must be > 0");
     require(population.vth >= 0.0, "vth must be >= 0");
+    require(population.seed >= 0, "seed must be >= 0");
     requireFinite(population.density, "density");
     requireFinite(population.vth, "vth");
 }
@@ -190,7 +90,7 @@ inline void requireNodeCount(std::size_t count, int nx,
 // Throws invalid_argument if a value of the profiles is NaN or infinite.
 inline void requireFiniteProfiles(const NodeProfiles &profiles) {
     for (double n : profiles.density) {
-        requireFinite(n, "n");
+        requireFinite(n, "density");
     }
     for (const Vector3 &u : profiles.bulkVelocity) {
         requireFinite(u, "u");
@@ -205,13 +105,13 @@ inline void requireFiniteProfiles(const NodeProfiles &profiles) {
 // this row by row; profiles built in memory (Python) are only checked
 // here, and a wrong length would make the loader read out of bounds.
 inline void validateProfiles(const NodeProfiles &profiles, int nx) {
-    requireNodeCount(profiles.density.size(), nx, "n");
+    requireNodeCount(profiles.density.size(), nx, "density");
     requireNodeCount(profiles.bulkVelocity.size(), nx, "u");
     requireNodeCount(profiles.thermalSpeed.size(), nx, "vth");
     const std::vector<double> &n = profiles.density;
     const std::vector<double> &vth = profiles.thermalSpeed;
     require(std::all_of(n.begin(), n.end(), [](double v) { return v > 0.0; }),
-            "n must be > 0");
+            "density must be > 0");
     require(
         std::all_of(vth.begin(), vth.end(), [](double v) { return v >= 0.0; }),
         "vth must be >= 0");

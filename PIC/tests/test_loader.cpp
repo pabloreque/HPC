@@ -404,7 +404,7 @@ TEST_CASE("Thermal noise of the bulk velocity falls as 1/sqrt(ppc)",
 
 TEST_CASE("The seed selects the thermal draws", "[loader]") {
     const Grid1D grid = makeGrid(4, kBoxLength);
-    const auto firstVelocity = [&grid](unsigned seed) {
+    const auto firstVelocity = [&grid](int seed) {
         const PopulationSettings population{2, 1.0, 0.1, seed};
         return loadPlasma(population, WaveSettings{}, grid).front().velocity.x;
     };

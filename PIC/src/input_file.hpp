@@ -1,36 +1,31 @@
 /*
 Pablo Requeijo, September 24 2026 (Session 2); October 1 2026 (Session 3).
 HPC coursework: PIC.
-.txt input parsing: initial conditions for the generic driver.
+Reader of .ini input files (see examples/).
 
-Scope: this file knows the input file: path:line errors, the keys shared
-by both modes (dt, steps, E, B, length), the explicit particles, choosing
-the mode, required keys and file-level conflicts, and reading
-profile_file. Reading key=value lines is in parse.hpp, the Input struct
-in input.hpp, the hybrid-model keys and their range checks in
-hybrid_settings.hpp.
+  # comment
+  [run]
+  mode = hybrid            or test_particles
+  dt = 0.002
+  ...
 
-Reads key=value files (see examples/) in one of two modes:
+Every key belongs to one section (settings_table.hpp lists them); inside a
+section the order does not matter. In test-particle mode each particle has
+its own section [particle_0], [particle_1], ... with q, m, x and v.
+A hybrid input may name a profile_file, read here into the initial moment
+profiles (format in profile_file.hpp); its path is relative to the input.
 
-- Test-particle mode (Session 2): dt, steps, E, B, then one particle
-  after another, each with its own q, m, x, v lines (a q=/m= line applies
-  to the next particle defined by its x=/v= pair, so each particle can be
-  a different species). Optional length= makes x periodic in [0, length).
-- Hybrid mode (Session 3), selected by an nx= line: dt, steps, B (initial
-  uniform field), length, plus the keys of hybrid_settings.hpp. E is
-  computed from Ohm's law and particles are loaded from ppc=, so E= and
-  explicit particles are rejected. A profile_file= line is read here into
-  the initial moment profiles (format in profile_file.hpp).
-
-Unknown keys and missing or invalid values fail with a descriptive error.
+Anything unexpected (unknown, repeated, misplaced or missing keys, bad
+values) fails with a message naming the file and, if possible, the line.
 */
 #pragma once
 
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "boris_pusher.hpp"
@@ -38,211 +33,152 @@ Unknown keys and missing or invalid values fail with a descriptive error.
 #include "input.hpp"
 #include "parse.hpp"
 #include "profile_file.hpp"
+#include "settings_table.hpp"
 #include "vector3.hpp"
 
-// Accumulates particles and global settings line by line: a q=/m=
-// line applies to the next particle, and each particle needs its own
-// pair -- carrying values over silently would mask a forgotten line
-// with wrong physics instead of failing loudly.
-struct InputBuilder {
-    Input input;
-    std::string path;
+// --- Sections and keys of the file ---------------------------------------
+
+// One "key = value" line and where it was found.
+struct IniEntry {
+    std::string section;
+    std::string key;
+    std::string value;
     int lineNo = 0;
-    bool hasDt = false, hasSteps = false;
-    bool hasE = false, hasB = false;
-    HybridSettings hybrid;
-    bool hasNx = false, hasPpc = false;
-    // Uniform moments set explicitly, which a profile column must not
-    // also set.
-    bool hasDensity = false, hasVth = false;
-    // First hybrid-only key seen, reported if nx= is missing.
-    std::string firstHybridKey;
-    Species pendingSpecies{0.0, 0.0};
-    bool hasPendingCharge = false, hasPendingMass = false;
-    bool lastParticleOpen = false;
+};
 
-    // Throws runtime_error prefixed with the current path:lineNo.
-    [[noreturn]] void fail(const std::string &message) const {
-        throw std::runtime_error(lineError(path, lineNo, message));
+// Position of an input file while it is read: current section and line,
+// and what was already seen, to reject repetitions.
+struct IniReader {
+    std::string section;
+    std::set<std::string> sections;
+    std::set<std::string> keys;
+    std::vector<IniEntry> entries;
+
+    // Opens the section of a "[name]" line.
+    void openSection(const std::string &line) {
+        require(line.back() == ']', "expected ']' at the end of the section");
+        section = trim(line.substr(1, line.size() - 2));
+        require(sections.insert(section).second,
+                "section [" + section + "] appears twice");
     }
 
-    // Opens a new particle from its x= line, carrying the pending q=/m=.
-    void openParticle(const std::string &value) {
-        if (lastParticleOpen) {
-            fail("each particle needs one v= line before the next x=");
-        }
-        if (!hasPendingCharge || !hasPendingMass) {
-            fail("each particle needs its own q= and m= lines before x=");
-        }
-        input.particles.push_back(
-            Particle3D{parseVector3(value, "x"), Vector3{}, pendingSpecies});
-        hasPendingCharge = false;
-        hasPendingMass = false;
-        lastParticleOpen = true;
+    // Stores one "key = value" line of the current section.
+    void addEntry(const std::string &line, int lineNo) {
+        const KeyLine keyLine = splitKeyValue(line);
+        require(!section.empty(),
+                "'" + keyLine.key + "' comes before any [section]");
+        require(keys.insert(section + "." + keyLine.key).second,
+                "'" + keyLine.key + "' appears twice in [" + section + "]");
+        entries.push_back({section, keyLine.key, keyLine.value, lineNo});
     }
 
-    // Closes the open particle with its v= line.
-    void closeParticle(const std::string &value) {
-        if (!lastParticleOpen) {
-            fail("v= without a preceding x= for the same particle");
-        }
-        input.particles.back().velocity = parseVector3(value, "v");
-        lastParticleOpen = false;
-    }
-
-    // Handles dt, steps, E, B, length. Returns false for any other key.
-    bool applyGlobalKey(const std::string &key, const std::string &value) {
-        if (key == "dt") {
-            input.dt = parseDouble(value, key);
-            hasDt = true;
-        } else if (key == "steps") {
-            input.numSteps = parseInt(value, key);
-            hasSteps = true;
-        } else if (key == "E") {
-            input.E = parseVector3(value, key);
-            hasE = true;
-        } else if (key == "B") {
-            input.B = parseVector3(value, key);
-            hasB = true;
-        } else if (key == "length") {
-            input.length = parseDouble(value, key);
+    // Reads one line, without comments, that is not blank.
+    void readLine(const std::string &line, int lineNo) {
+        if (line.front() == '[') {
+            openSection(line);
         } else {
-            return false;
-        }
-        return true;
-    }
-
-    // Stores the pending mass, rejecting non-positive values.
-    void applyMass(const std::string &value) {
-        pendingSpecies.mass = parseDouble(value, "m");
-        if (pendingSpecies.mass <= 0.0) {
-            fail("m must be > 0");
-        }
-        hasPendingMass = true;
-    }
-
-    // Handles q, m, x, v. Returns false if the key is not one of them.
-    bool applyParticleKey(const std::string &key, const std::string &value) {
-        if (key == "q") {
-            pendingSpecies.charge = parseDouble(value, key);
-            hasPendingCharge = true;
-        } else if (key == "m") {
-            applyMass(value);
-        } else if (key == "x") {
-            openParticle(value);
-        } else if (key == "v") {
-            closeParticle(value);
-        } else {
-            return false;
-        }
-        return true;
-    }
-
-    // Handles the hybrid-mode keys. Returns false for any other key.
-    bool applyHybridLine(const std::string &key, const std::string &value) {
-        if (!applyHybridKey(hybrid, key, value)) {
-            return false;
-        }
-        hasNx = hasNx || key == "nx";
-        hasPpc = hasPpc || key == "ppc";
-        hasDensity = hasDensity || key == "density";
-        hasVth = hasVth || key == "vth";
-        if (firstHybridKey.empty()) {
-            firstHybridKey = key;
-        }
-        return true;
-    }
-
-    // Dispatches one key=value line; fails on unknown keys and adds
-    // path:lineNo to value parsing errors.
-    void applyLine(const std::string &key, const std::string &value) {
-        try {
-            if (!applyGlobalKey(key, value) && !applyParticleKey(key, value) &&
-                !applyHybridLine(key, value)) {
-                fail("unknown key '" + key + "'");
-            }
-        } catch (const std::invalid_argument &error) {
-            fail(error.what());
+            addEntry(line, lineNo);
         }
     }
 };
 
-// Throws runtime_error "path: message" for whole-file errors.
-[[noreturn]] inline void failFile(const InputBuilder &builder,
-                                  const std::string &message) {
-    throw std::runtime_error(builder.path + ": " + message);
-}
-
-// Throws if a key required by the file's mode never appeared: dt, steps,
-// B always; E in test-particle mode; length and ppc in hybrid mode.
-inline void checkRequiredKeys(const InputBuilder &builder) {
-    std::vector<std::pair<const char *, bool>> required = {
-        {"dt", builder.hasDt},
-        {"steps", builder.hasSteps},
-        {"B", builder.hasB}};
-    if (builder.hasNx) {
-        required.push_back({"length", builder.input.length.has_value()});
-        required.push_back({"ppc", builder.hasPpc});
-    } else {
-        required.push_back({"E", builder.hasE});
+// Reads every "key = value" line of an input file, in order.
+inline std::vector<IniEntry> readIniFile(const std::string &path) {
+    std::ifstream file(path);
+    if (!file || std::filesystem::is_directory(path)) {
+        throw std::runtime_error("cannot open input file '" + path + "'");
     }
-    for (const auto &[key, present] : required) {
-        if (!present) {
-            failFile(builder,
-                     std::string("missing required key '") + key + "'");
+    IniReader reader;
+    std::string line;
+    for (int lineNo = 1; std::getline(file, line); ++lineNo) {
+        line = stripComment(line);
+        try {
+            if (!line.empty()) {
+                reader.readLine(line, lineNo);
+            }
+        } catch (const std::invalid_argument &error) {
+            throw std::runtime_error(lineError(path, lineNo, error.what()));
         }
     }
+    return reader.entries;
 }
 
-// Throws if dt, steps or length are out of range.
-inline void checkValues(const InputBuilder &builder) {
-    try {
-        validateRunSettings(builder.input);
-    } catch (const std::invalid_argument &error) {
-        failFile(builder, error.what());
+// --- Settings ------------------------------------------------------------
+
+// The mode set by [run] mode=. Throws invalid_argument if it is missing.
+inline RunMode modeOf(const std::vector<IniEntry> &entries) {
+    for (const IniEntry &entry : entries) {
+        if (entry.section == "run" && entry.key == "mode") {
+            return parseMode(entry.value);
+        }
     }
+    throw std::invalid_argument("missing 'mode = hybrid' or 'mode = "
+                                "test_particles' in [run]");
 }
 
-// Test-particle mode: needs complete particles and no hybrid-only keys.
-inline void checkTestParticleMode(const InputBuilder &builder) {
-    if (!builder.firstHybridKey.empty()) {
-        failFile(builder,
-                 "'" + builder.firstHybridKey + "' needs nx= (hybrid mode)");
-    }
-    if (builder.input.particles.empty() || builder.lastParticleOpen) {
-        failFile(builder, "need at least one particle with x= and v= lines");
-    }
+// Stores the value of one key in 'input', whose mode must use it.
+inline void applySetting(Input &input, const IniEntry &entry) {
+    const Setting *setting = findSetting(entry.key);
+    require(setting != nullptr, "unknown key '" + entry.key + "'");
+    require(setting->section == entry.section,
+            "'" + entry.key + "' belongs in [" + setting->section +
+                "], not in [" + entry.section + "]");
+    require(useIn(*setting, runMode(input)) != Use::No,
+            "'" + entry.key +
+                "' is not used in mode = " + modeName(runMode(input)));
+    const auto parse = [&entry](const auto &type) -> SettingValue {
+        return parseValue(entry.value, entry.key, type);
+    };
+    setting->set(input, std::visit(parse, setting->type));
 }
 
-// Hybrid mode: no E= or explicit particles, and valid hybrid settings.
-inline void checkHybridMode(const InputBuilder &builder) {
-    if (builder.hasE) {
-        failFile(builder,
-                 "E= is not allowed in hybrid mode (E comes from Ohm's "
-                 "law)");
-    }
-    if (!builder.input.particles.empty() || builder.hasPendingCharge ||
-        builder.hasPendingMass) {
-        failFile(builder, "explicit particles are not allowed in hybrid mode "
-                          "(use ppc=)");
-    }
-    try {
-        validateHybridSettings(builder.hybrid, builder.input.B);
-    } catch (const std::invalid_argument &error) {
-        failFile(builder, error.what());
-    }
+// --- Particles -----------------------------------------------------------
+
+// Prefix of the section of one particle, followed by its number.
+inline const std::string kParticlePrefix = "particle_";
+
+// The values of one [particle_N] section.
+using ParticleKeys = std::map<std::string, std::string>;
+
+// True for the entries of a [particle_N] section.
+inline bool isParticleEntry(const IniEntry &entry) {
+    return entry.section.rfind(kParticlePrefix, 0) == 0;
 }
 
-// Checks required keys and value ranges once all lines are consumed.
-inline void validateInput(const InputBuilder &builder) {
-    checkRequiredKeys(builder);
-    checkValues(builder);
-    if (builder.hasNx) {
-        checkHybridMode(builder);
-    } else {
-        checkTestParticleMode(builder);
-    }
+// Throws invalid_argument unless 'key' is one of q, m, x, v.
+inline void checkParticleKey(const std::string &key) {
+    require(key == "q" || key == "m" || key == "x" || key == "v",
+            "unknown particle key '" + key + "' (expected q, m, x, v)");
 }
+
+// The particle of section 'name', which must have q, m, x and v.
+inline Particle3D makeParticle(const std::string &name,
+                               const ParticleKeys &keys) {
+    for (const char *key : {"q", "m", "x", "v"}) {
+        require(keys.count(key) > 0,
+                "[" + name + "] needs '" + std::string(key) + "'");
+    }
+    const Species species{parseDouble(keys.at("q"), "q"),
+                          parseDouble(keys.at("m"), "m")};
+    return Particle3D{parseVector3(keys.at("x"), "x"),
+                      parseVector3(keys.at("v"), "v"), species};
+}
+
+// The particles of sections [particle_0], [particle_1], ... in order.
+inline std::vector<Particle3D>
+makeParticles(const std::map<std::string, ParticleKeys> &sections) {
+    std::vector<Particle3D> particles;
+    for (std::size_t p = 0; p < sections.size(); ++p) {
+        const std::string name = kParticlePrefix + std::to_string(p);
+        const auto section = sections.find(name);
+        require(section != sections.end(),
+                "particles must be numbered from 0: [" + name + "] is missing");
+        particles.push_back(makeParticle(name, section->second));
+    }
+    return particles;
+}
+
+// --- Profile file --------------------------------------------------------
 
 // Resolves 'path' relative to the directory of the input file
 // 'inputPath'; an absolute 'path' is returned unchanged.
@@ -253,45 +189,90 @@ inline std::string resolveRelativeTo(const std::string &inputPath,
 
 // Throws if a moment is given both by a uniform key and by a column of
 // the profile file.
-inline void checkProfileConflicts(const InputBuilder &builder,
+inline void checkProfileConflicts(const std::set<std::string> &given,
                                   const NodeProfiles &profiles) {
-    if (builder.hasDensity && !profiles.density.empty()) {
-        failFile(builder, "density= conflicts with the n column of the "
-                          "profile file");
+    require(given.count("density") == 0 || profiles.density.empty(),
+            "'density' conflicts with the density column of the profile file");
+    require(given.count("vth") == 0 || profiles.thermalSpeed.empty(),
+            "'vth' conflicts with the vth column of the profile file");
+}
+
+// Reads the profile file of 'input', if any, into its initial profiles.
+inline void loadProfiles(Input &input, const std::string &path,
+                         const std::set<std::string> &given) {
+    if (!input.hybrid || input.hybrid->profileFile.empty()) {
+        return;
     }
-    if (builder.hasVth && !profiles.thermalSpeed.empty()) {
-        failFile(builder, "vth= conflicts with the vth column of the "
-                          "profile file");
+    HybridSettings &hybrid = *input.hybrid;
+    hybrid.population.profiles =
+        readProfileFile(resolveRelativeTo(path, hybrid.profileFile), hybrid.nx);
+    checkProfileConflicts(given, hybrid.population.profiles);
+}
+
+// --- Whole file ----------------------------------------------------------
+
+// Collects the lines of an input file into an Input.
+struct InputBuilder {
+    Input input;
+    std::set<std::string> given;
+    std::map<std::string, ParticleKeys> particles;
+
+    // Stores one line: the mode (already known), a particle or a setting.
+    void apply(const IniEntry &entry) {
+        if (entry.section == "run" && entry.key == "mode") {
+            return;
+        }
+        if (isParticleEntry(entry)) {
+            require(!input.hybrid,
+                    "[" + entry.section + "] is not used in mode = hybrid");
+            checkParticleKey(entry.key);
+            particles[entry.section][entry.key] = entry.value;
+            return;
+        }
+        applySetting(input, entry);
+        given.insert(entry.key);
+    }
+};
+
+// Checks required keys and value ranges once every line is read.
+inline void validateInput(const InputBuilder &builder) {
+    const Input &input = builder.input;
+    requireAllKeys(runMode(input), builder.given);
+    checkWaveKeys(input, builder.given);
+    if (input.hybrid) {
+        validateRunSettings(input);
+        validateHybridSettings(*input.hybrid, input.B);
+    } else {
+        validateTestParticles(input);
     }
 }
 
-// The validated hybrid settings, with the profile file (if any) read
-// into population.profiles.
-inline HybridSettings loadHybridSettings(const InputBuilder &builder) {
-    HybridSettings settings = builder.hybrid;
-    if (!settings.profileFile.empty()) {
-        settings.population.profiles = readProfileFile(
-            resolveRelativeTo(builder.path, settings.profileFile), settings.nx);
-        checkProfileConflicts(builder, settings.population.profiles);
-    }
-    return settings;
-}
-
-// Reads the whole .txt into a validated Input.
-inline Input parseInputFile(const std::string &path) {
-    std::ifstream file(path);
-    if (!file) {
-        throw std::runtime_error("cannot open input file '" + path + "'");
-    }
+// Stores every entry in an input of the file's mode. Errors name the line.
+inline InputBuilder buildInput(const std::vector<IniEntry> &entries,
+                               const std::string &path) {
     InputBuilder builder;
-    builder.path = path;
-    KeyLine raw;
-    while (nextKeyLine(file, path, builder.lineNo, raw)) {
-        builder.applyLine(raw.key, raw.value);
+    builder.input = defaultInput(modeOf(entries));
+    for (const IniEntry &entry : entries) {
+        try {
+            builder.apply(entry);
+        } catch (const std::invalid_argument &error) {
+            throw std::runtime_error(
+                lineError(path, entry.lineNo, error.what()));
+        }
     }
-    validateInput(builder);
-    if (builder.hasNx) {
-        builder.input.hybrid = loadHybridSettings(builder);
+    return builder;
+}
+
+// Reads an input file into a validated Input.
+inline Input parseInputFile(const std::string &path) {
+    const std::vector<IniEntry> entries = readIniFile(path);
+    try {
+        InputBuilder builder = buildInput(entries, path);
+        builder.input.particles = makeParticles(builder.particles);
+        validateInput(builder);
+        loadProfiles(builder.input, path, builder.given);
+        return builder.input;
+    } catch (const std::invalid_argument &error) {
+        throw std::runtime_error(path + ": " + error.what());
     }
-    return builder.input;
 }

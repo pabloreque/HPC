@@ -2,6 +2,12 @@
 
 Sessions 2 and 3 are described in the [README](README.md) (tags `session-2` and `session-3-unstable`). Later work:
 
+## December 2 2026: Review, part 5b (input format)
+
+- **Input files are `.ini`**. Keys are grouped in sections, `mode = hybrid` or `mode = test_particles` is explicit, and each particle has its own `[particle_N]` section, so the order of the lines no longer matters. Old `.txt` inputs must be converted; the examples are. Repeated, misplaced and incomplete entries are errors, and all missing keys are listed at once.
+- **One table of settings** (`src/settings_table.hpp`). The file reader, the Python keywords and the HDF5 attributes share it, instead of defining every key three times.
+- **Same names everywhere**. The profile column `n` is now `density`, and Python takes `ux`, `uy`, `uz` instead of `bulk_velocity`. A wave needs `wave_amplitude`, and `wave_branch` needs a wave.
+
 ## December 2 2026: Review, part 5a (checks of input and output)
 
 - **Output checked first**. A missing folder or a file that is not HDF5 is reported before the run, not after it.

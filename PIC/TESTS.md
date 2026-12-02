@@ -113,7 +113,7 @@ The measured errors divided by these estimates are 0.987, 0.997, 0.999, 1.000 fo
 
 ## Input parser (`test_input.cpp`)
 
-These tests do not check physics. They check that a malformed input fails loudly instead of running with wrong values. A valid file is read exactly; malformed numbers, unknown keys, missing required keys, inconsistent hybrid settings and bad profile files are rejected with a `path:line` message. A missing `q=` line, for example, must not silently reuse the previous particle's charge. Profiles built in memory (as the Python module does) go through the same checks: a profile whose length is not $n_x$ would make the loader read or write out of bounds, so it is rejected, as are $n \le 0$, $v_{th} < 0$ and a wave on top of a profile. The comparisons are exact, with no tolerances.
+These tests do not check physics. They check that a malformed input fails loudly instead of running with wrong values. A valid file is read exactly; malformed numbers, unknown keys, missing required keys, inconsistent hybrid settings and bad profile files are rejected with a `path:line` message. Repeated keys, keys in the wrong section or of the other mode, and incomplete or misnumbered particles are rejected too, and every missing key is listed at once. A valid file sets each key of the table to its own value. The example inputs must also be readable by Python's `configparser`. Profiles built in memory (as the Python module does) go through the same checks: a profile whose length is not $n_x$ would make the loader read or write out of bounds, so it is rejected, as are $n \le 0$, $v_{th} < 0$ and a wave on top of a profile. The comparisons are exact, with no tolerances.
 
 ## Python bindings (`python/test_bindings.py`)
 

@@ -88,8 +88,8 @@ inline std::string normalizedGroupName(const std::string &groupName) {
 
 // Builds the usage text shown by --help or without an input file.
 inline std::string usageMessage(const std::string &program) {
-    return "Usage: " + program + " <input.txt> [output.h5] [group]\n" +
-           "       " + program + " <input.txt> [output.h5] --group <group>";
+    return "Usage: " + program + " <input.ini> [output.h5] [group]\n" +
+           "       " + program + " <input.ini> [output.h5] --group <group>";
 }
 
 // Parses argv into a RunConfig. Throws runtime_error carrying the complete

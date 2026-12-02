@@ -92,7 +92,7 @@ def load_group(path, group):
     data : dict of ndarray
         Every dataset of the group (subgroups are left out).
     settings : dict
-        The input settings stored as attributes, named like the .txt keys.
+        The input settings stored as attributes, named like the input keys.
     """
     with h5py.File(path, "r") as file:
         node = file[group]

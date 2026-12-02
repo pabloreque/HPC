@@ -51,11 +51,11 @@ struct HybridRun {
     std::vector<FieldSnapshot> history;
 };
 
-// Range checks of a hybrid input, whether parsed from a .txt file or built
+// Range checks of a hybrid input, whether read from a file or built
 // in memory (Python). Throws invalid_argument on failure.
 inline void validateHybridInput(const Input &input) {
     validateRunSettings(input);
-    require(input.hybrid.has_value(), "not a hybrid input (no nx=)");
+    require(input.hybrid.has_value(), "not a hybrid input");
     require(input.length.has_value(), "missing required key 'length'");
     validateHybridSettings(*input.hybrid, input.B);
 }

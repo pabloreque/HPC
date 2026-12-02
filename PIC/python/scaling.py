@@ -1,6 +1,6 @@
 """Strong and weak scaling of the MPI hybrid PIC driver.
 
-Runs ``examples/thermal_noise.txt`` (shortened) with ``mpirun`` on an
+Runs ``examples/thermal_noise.ini`` (shortened) with ``mpirun`` on an
 increasing number of processes and records the wall-clock time of the
 time loop printed by the driver:
 
@@ -28,7 +28,7 @@ import tempfile
 from pathlib import Path
 
 PIC_DIR = Path(__file__).resolve().parents[1]
-BASE_INPUT = PIC_DIR / "examples" / "thermal_noise.txt"
+BASE_INPUT = PIC_DIR / "examples" / "thermal_noise.ini"
 # Process counts measured: up to the 16 physical cores of the test machine.
 DEFAULT_PROCESSES = (1, 2, 4, 6, 8, 12, 16)
 # Time steps per run: long enough that the loop dwarfs the startup, short
@@ -46,8 +46,8 @@ def scaled_input(directory, particles_per_cell):
     lines = []
     for line in BASE_INPUT.read_text().splitlines():
         key = line.partition("=")[0].strip()
-        lines.append(f"{key}={replacements[key]}" if key in replacements else line)
-    path = Path(directory) / f"scaling_ppc{particles_per_cell}.txt"
+        lines.append(f"{key} = {replacements[key]}" if key in replacements else line)
+    path = Path(directory) / f"scaling_ppc{particles_per_cell}.ini"
     path.write_text("\n".join(lines) + "\n")
     return path
 

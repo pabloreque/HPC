@@ -12,15 +12,17 @@ attributes, and file/group handling.
 #include <cstddef>
 #include <filesystem>
 #include <unistd.h> // access: is the output folder writable
+#include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "boris_pusher.hpp"
 #include "grid.hpp"
-#include "hybrid_settings.hpp"
 #include "hybrid_step.hpp"
 #include "input.hpp"
 #include "loader.hpp"
+#include "settings_table.hpp"
 #include "snapshot.hpp"
 #include "trajectory.hpp"
 #include "vector3.hpp"
@@ -134,64 +136,19 @@ inline void writeSpeciesAttributes(H5::Group &group, const Species &species) {
     writeAttribute(group, "m", species.mass);
 }
 
-// Writes dt, steps, B, and length if the box is periodic.
-inline void writeCommonAttributes(H5::Group &group, const Input &input) {
-    writeAttribute(group, "dt", input.dt);
-    writeAttribute(group, "steps", input.numSteps);
-    writeAttribute(group, "B", input.B);
-    if (input.length) {
-        writeAttribute(group, "length", *input.length);
-    }
-}
-
-// Writes nx, iterations, output_every and the electron model.
-inline void writeSolverAttributes(H5::Group &group,
-                                  const HybridSettings &settings) {
-    writeAttribute(group, "nx", settings.nx);
-    writeAttribute(group, "iterations", settings.iterations);
-    writeAttribute(group, "output_every", settings.outputEvery);
-    writeAttribute(group, "Te", settings.electrons.temperature);
-    writeAttribute(group, "eta", settings.electrons.resistivity);
-    writeAttribute(group, "nu", settings.electrons.hyperResistivity);
-}
-
-// Writes ppc, seed, and the uniform density and vth when no profile
-// replaces them (a profile is in the t = 0 snapshot instead).
-inline void writePopulationAttributes(H5::Group &group,
-                                      const HybridSettings &settings) {
-    const PopulationSettings &population = settings.population;
-    writeAttribute(group, "ppc", population.ppc);
-    writeAttribute(group, "seed", static_cast<int>(population.seed));
-    if (population.profiles.density.empty()) {
-        writeAttribute(group, "density", population.density);
-    }
-    if (population.profiles.thermalSpeed.empty()) {
-        writeAttribute(group, "vth", population.vth);
-    }
-    if (!settings.profileFile.empty()) {
-        writeAttribute(group, "profile_file", settings.profileFile);
-    }
-}
-
-// Writes wave_mode, wave_amplitude and wave_branch.
-inline void writeWaveAttributes(H5::Group &group, const WaveSettings &wave) {
-    writeAttribute(group, "wave_mode", wave.mode);
-    writeAttribute(group, "wave_amplitude", wave.amplitude);
-    writeAttribute(group, "wave_branch",
-                   std::string(wave.branch == WaveBranch::R ? "R" : "L"));
-}
-
-// Writes the input settings as attributes of 'group', named like the .txt
+// Writes the input settings as attributes of 'group', named like the input
 // keys, so the analysis reads them instead of copying them by hand.
 inline void writeRunAttributes(H5::Group &group, const Input &input) {
-    writeCommonAttributes(group, input);
-    if (!input.hybrid) {
-        writeAttribute(group, "E", input.E);
-        return;
+    for (const Setting &setting : settingsTable()) {
+        if (useIn(setting, runMode(input)) == Use::No) {
+            continue;
+        }
+        if (const std::optional<SettingValue> value = setting.get(input)) {
+            std::visit(
+                [&](const auto &v) { writeAttribute(group, setting.name, v); },
+                *value);
+        }
     }
-    writeSolverAttributes(group, *input.hybrid);
-    writePopulationAttributes(group, *input.hybrid);
-    writeWaveAttributes(group, input.hybrid->wave);
 }
 
 // Writes grid quantity number quantityIndex over time as a (snapshots x nx)

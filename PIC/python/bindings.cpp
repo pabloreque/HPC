@@ -6,12 +6,12 @@ simulation code as the C++ driver (src/simulation.hpp), returning NumPy
 arrays named like the driver's HDF5 datasets.
 
   import pic_prequeijo as pic
-  sim = pic.HybridSimulation.from_file("examples/alfven_R.txt")
+  sim = pic.HybridSimulation.from_file("examples/alfven_R.ini")
   sim.run()                        # to the file's steps= (or sim.run(100))
   history = sim.history()          # t, x_primal, x_dual, Ex, ..., Ti
   sim.save("build/results.h5", "/alfven_R")
 
-  trajectories = pic.run_test_particles("examples/cyclotron.txt")
+  trajectories = pic.run_test_particles("examples/cyclotron.ini")
 
 Every array returned is a copy: modifying it does not change the run.
 */
@@ -27,9 +27,10 @@ Every array returned is a copy: modifying it does not change the run.
 #include <exception>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <optional>
+#include <set>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "boris_pusher.hpp"
@@ -40,6 +41,8 @@ Every array returned is a copy: modifying it does not change the run.
 #include "input_file.hpp"
 #include "loader.hpp"
 #include "parse.hpp"
+#include "profile_file.hpp"
+#include "settings_table.hpp"
 #include "simulation.hpp"
 #include "snapshot.hpp"
 #include "trajectory.hpp"
@@ -123,133 +126,105 @@ bool isScalar(const py::handle &value) {
 // Hybrid input from keyword arguments
 // ---------------------------------------------------------------------------
 
-// Applies one keyword argument to the Input being built.
-using KeySetter = std::function<void(Input &, const py::handle &)>;
+// Initial bulk velocity components, one value per primal node each.
+struct VelocityColumns {
+    std::vector<double> ux, uy, uz;
 
-// Keyword arguments without a default, as in the .txt hybrid mode (steps
-// may be left out: run() takes a step count).
-constexpr std::array<const char *, 5> kRequiredHybridKeys = {
-    "dt", "B", "length", "nx", "ppc"};
-
-// A scalar moment given as a number (stored in 'uniform') or as one value
-// per primal node (stored in 'profile'), like density= and vth=.
-void setScalarMoment(double &uniform, std::vector<double> &profile,
-                     const py::handle &value, const std::string &name) {
-    if (isScalar(value)) {
-        uniform = value.cast<double>();
-    } else {
-        profile = toVector(value, name);
+    // The column of keyword 'key', or nullptr for any other keyword.
+    std::vector<double> *find(const std::string &key) {
+        return key == "ux"   ? &ux
+               : key == "uy" ? &uy
+               : key == "uz" ? &uz
+                             : nullptr;
     }
+};
+
+// The profile that an array given as keyword 'key' fills, or nullptr if
+// that keyword takes no array.
+std::vector<double> *scalarProfileOf(Input &input, const std::string &key) {
+    NodeProfiles &profiles = input.hybrid->population.profiles;
+    return key == "density" ? &profiles.density
+           : key == "vth"   ? &profiles.thermalSpeed
+                            : nullptr;
 }
 
-// density=: a number (uniform) or one value per primal node (profile).
-void setDensity(Input &input, const py::handle &value) {
-    PopulationSettings &population = input.hybrid->population;
-    setScalarMoment(population.density, population.profiles.density, value,
-                    "density");
+// cast(value, key, type): a Python value with the C++ type of 'type'.
+template <class T>
+SettingValue castValue(const py::handle &value, const std::string &,
+                       const T &) {
+    return value.cast<T>();
 }
 
-// vth=: a number (uniform) or one value per primal node (profile).
-void setThermalSpeed(Input &input, const py::handle &value) {
-    PopulationSettings &population = input.hybrid->population;
-    setScalarMoment(population.vth, population.profiles.thermalSpeed, value,
-                    "vth");
+// Vector overload of castValue.
+SettingValue castValue(const py::handle &value, const std::string &key,
+                       const Vector3 &) {
+    return toVector3(value, key);
 }
 
-// bulk_velocity=: an (nx, 3) array, one ion bulk velocity per primal node.
-void setBulkVelocity(Input &input, const py::handle &value) {
-    input.hybrid->population.profiles.bulkVelocity =
-        toVector3List(value, "bulk_velocity");
-}
-
-// seed=: a non-negative integer, checked like the .txt key.
-void setSeed(Input &input, const py::handle &value) {
-    input.hybrid->population.seed =
-        parseSeed(std::to_string(value.cast<int>()), "seed");
-}
-
-// The setters of the hybrid keyword arguments, named like the .txt keys
-// (bulk_velocity replaces the ux, uy, uz profile columns).
-const std::map<std::string, KeySetter> &hybridKeySetters() {
-    using H = const py::handle &;
-    static const std::map<std::string, KeySetter> setters = {
-        {"dt", [](Input &in, H v) { in.dt = v.cast<double>(); }},
-        {"steps", [](Input &in, H v) { in.numSteps = v.cast<int>(); }},
-        {"B", [](Input &in, H v) { in.B = toVector3(v, "B"); }},
-        {"length", [](Input &in, H v) { in.length = v.cast<double>(); }},
-        {"nx", [](Input &in, H v) { in.hybrid->nx = v.cast<int>(); }},
-        {"iterations",
-         [](Input &in, H v) { in.hybrid->iterations = v.cast<int>(); }},
-        {"output_every",
-         [](Input &in, H v) { in.hybrid->outputEvery = v.cast<int>(); }},
-        {"Te",
-         [](Input &in, H v) {
-             in.hybrid->electrons.temperature = v.cast<double>();
-         }},
-        {"eta",
-         [](Input &in, H v) {
-             in.hybrid->electrons.resistivity = v.cast<double>();
-         }},
-        {"nu",
-         [](Input &in, H v) {
-             in.hybrid->electrons.hyperResistivity = v.cast<double>();
-         }},
-        {"ppc",
-         [](Input &in, H v) { in.hybrid->population.ppc = v.cast<int>(); }},
-        {"density", setDensity},
-        {"vth", setThermalSpeed},
-        {"bulk_velocity", setBulkVelocity},
-        {"seed", setSeed},
-        {"wave_mode",
-         [](Input &in, H v) { in.hybrid->wave.mode = v.cast<int>(); }},
-        {"wave_amplitude",
-         [](Input &in, H v) { in.hybrid->wave.amplitude = v.cast<double>(); }},
-        {"wave_branch", [](Input &in, H v) {
-             in.hybrid->wave.branch = parseWaveBranch(v.cast<std::string>());
-         }}};
-    return setters;
-}
-
-// Applies one keyword argument; an unknown name or a value of the wrong
-// type raises TypeError, like a wrong keyword in a Python call.
-void applyKeyword(Input &input, const std::string &key,
-                  const py::handle &value) {
-    const auto &setters = hybridKeySetters();
-    const auto setter = setters.find(key);
-    if (setter == setters.end()) {
+// Stores one keyword argument that is in the settings table.
+void applySettingKeyword(Input &input, const std::string &key,
+                         const py::handle &value) {
+    const Setting *setting = findSetting(key);
+    // Profiles come as arrays in Python, never as a file.
+    if (setting == nullptr || key == "profile_file" ||
+        useIn(*setting, RunMode::Hybrid) == Use::No) {
         throw py::type_error("unexpected keyword argument '" + key + "'");
     }
     try {
-        setter->second(input, value);
+        setting->set(input, std::visit(
+                                [&](const auto &type) {
+                                    return castValue(value, key, type);
+                                },
+                                setting->type));
     } catch (const py::cast_error &) {
         throw py::type_error("bad type for '" + key +
                              "': " + py::repr(value).cast<std::string>());
     }
 }
 
-// Builds a hybrid Input from keyword arguments named like the .txt keys.
-// Values are range-checked later, by startHybridRun.
+// Applies one keyword argument: a velocity component, an array for density
+// or vth, or a plain setting. An unknown name or a value of the wrong type
+// raises TypeError, like a wrong keyword in a Python call.
+void applyKeyword(Input &input, VelocityColumns &velocity,
+                  const std::string &key, const py::handle &value) {
+    if (std::vector<double> *column = velocity.find(key)) {
+        *column = toVector(value, key);
+        return;
+    }
+    std::vector<double> *profile = scalarProfileOf(input, key);
+    if (profile != nullptr && !isScalar(value)) {
+        *profile = toVector(value, key);
+        return;
+    }
+    applySettingKeyword(input, key, value);
+}
+
+// Builds a hybrid Input from keyword arguments named like the input keys.
+// Values are range-checked later, by startHybridRun. steps= may be left
+// out: run() takes a step count.
 Input hybridInputFromKwargs(const py::kwargs &kwargs) {
-    Input input;
-    input.hybrid = HybridSettings{};
+    Input input = defaultInput(RunMode::Hybrid);
+    VelocityColumns velocity;
+    std::set<std::string> given;
     for (const auto &[key, value] : kwargs) {
-        applyKeyword(input, key.cast<std::string>(), value);
+        const std::string name = key.cast<std::string>();
+        applyKeyword(input, velocity, name, value);
+        given.insert(name);
     }
-    for (const char *key : kRequiredHybridKeys) {
-        require(kwargs.contains(key),
-                std::string("missing required key '") + key + "'");
-    }
+    requireAllKeys(RunMode::Hybrid, given, "steps");
+    input.hybrid->population.profiles.bulkVelocity =
+        bulkVelocityRows(velocity.ux, velocity.uy, velocity.uz);
+    checkWaveKeys(input, given);
     return input;
 }
 
-// Parses a .txt input and checks it is in the mode the caller handles.
+// Reads an input file and checks it is in the mode the caller handles.
 Input readInputFile(const std::filesystem::path &path, bool hybrid) {
     Input input = parseInputFile(path.string());
     require(input.hybrid.has_value() == hybrid,
             path.string() +
-                (hybrid ? " is a test-particle input (no nx=): use "
-                          "run_test_particles"
-                        : " is a hybrid input (nx=): use HybridSimulation"));
+                (hybrid ? " has mode = test_particles: use run_test_particles"
+                        : " has mode = hybrid: use HybridSimulation"));
     return input;
 }
 
@@ -476,8 +451,8 @@ constexpr const char *kHybridSimulationDoc = R"doc(
 Self-consistent 1D3V hybrid PIC run (kinetic ions, massless fluid
 electrons, periodic Yee mesh), advanced on demand.
 
-Build it from a .txt input with ``HybridSimulation.from_file(path)``, or
-from keyword arguments named like the .txt hybrid keys (README.md):
+Build it from an input file with ``HybridSimulation.from_file(path)``, or
+from keyword arguments named like the input keys (README.md):
 
 Parameters
 ----------
@@ -496,17 +471,18 @@ Te, eta, nu : float, optional
     Electron temperature, resistivity, hyper-resistivity (default 0).
 density, vth : float or array of nx floats, optional
     Uniform value (defaults 1 and 0) or one value per primal node.
-bulk_velocity : array of shape (nx, 3), optional
-    Ion bulk velocity per primal node (default 0).
+ux, uy, uz : array of nx floats, optional
+    Ion bulk velocity components per primal node (default 0).
 seed : int, optional
     Seed of the thermal velocity draws (default 1).
 wave_mode, wave_amplitude, wave_branch : optional
     R/L eigenmode: wavelengths in the box, amplitude, "R" or "L".
+    A wave needs wave_mode and wave_amplitude.
 
 Raises
 ------
 ValueError
-    If a value is out of range, as for the .txt input.
+    If a value is out of range, as for the input file.
 TypeError
     For an unknown keyword argument.
 
@@ -517,12 +493,12 @@ RuntimeWarning
 )doc";
 
 constexpr const char *kRunTestParticlesFileDoc = R"doc(
-Runs a test-particle .txt input (Boris pusher in uniform E, B).
+Runs a test-particle input file (Boris pusher in uniform E, B).
 
 Parameters
 ----------
 path : str or os.PathLike
-    Input file in test-particle mode (no nx= line).
+    Input file with mode = test_particles.
 
 Returns
 -------
@@ -613,7 +589,7 @@ void bindHybridSimulation(py::module_ &module) {
                 return HybridSimulation(readInputFile(path, true));
             },
             py::arg("path"),
-            "Builds the run of a hybrid .txt input (nx= line).")
+            "Builds the run of an input file with mode = hybrid.")
         .def("run", &HybridSimulation::run, py::arg("steps") = py::none(),
              "Advances `steps` steps (default: up to the input's steps=), "
              "taking a snapshot every output_every steps.")

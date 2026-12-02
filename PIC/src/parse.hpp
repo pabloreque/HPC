@@ -1,13 +1,12 @@
 /*
 Pablo Requeijo, September 24 2026 (Session 2); October 1 2026 (Session 3).
 HPC coursework: PIC.
-Parsing helpers shared by the input files (key=value input, profile file):
-value parsing, comments, and reading key=value lines with their numbers.
+Parsing helpers shared by the input files (.ini input, profile file):
+value parsing, comments, and splitting key = value lines.
 */
 #pragma once
 
 #include <cmath>
-#include <fstream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -92,41 +91,41 @@ inline std::string stripComment(const std::string &line) {
     return trim(line.substr(0, line.find('#')));
 }
 
+// parseValue(text, key, type): the value of 'text' with the type of 'type'.
+inline int parseValue(const std::string &text, const std::string &key, int) {
+    return parseInt(text, key);
+}
+
+// Real number overload of parseValue.
+inline double parseValue(const std::string &text, const std::string &key,
+                         double) {
+    return parseDouble(text, key);
+}
+
+// Vector overload of parseValue.
+inline Vector3 parseValue(const std::string &text, const std::string &key,
+                          const Vector3 &) {
+    return parseVector3(text, key);
+}
+
+// Text overload of parseValue.
+inline std::string parseValue(const std::string &text, const std::string &,
+                              const std::string &) {
+    return text;
+}
+
 struct KeyLine {
     std::string key;
     std::string value;
 };
 
-// Splits "key = value" into trimmed key and value. Fails on lines without
-// '=' or with an empty value.
-inline KeyLine splitKeyValue(const std::string &line, const std::string &path,
-                             int lineNo) {
+// Splits "key = value" into trimmed key and value. Throws
+// invalid_argument on lines without '=' or with an empty value.
+inline KeyLine splitKeyValue(const std::string &line) {
     const std::string::size_type equalsPosition = line.find('=');
-    if (equalsPosition == std::string::npos) {
-        throw std::runtime_error(lineError(path, lineNo, "expected key=value"));
-    }
-    KeyLine keyLine{trim(line.substr(0, equalsPosition)),
-                    trim(line.substr(equalsPosition + 1))};
-    if (keyLine.value.empty()) {
-        throw std::runtime_error(
-            lineError(path, lineNo, "empty value for '" + keyLine.key + "'"));
-    }
+    require(equalsPosition != std::string::npos, "expected key = value");
+    const KeyLine keyLine{trim(line.substr(0, equalsPosition)),
+                          trim(line.substr(equalsPosition + 1))};
+    require(!keyLine.value.empty(), "empty value for '" + keyLine.key + "'");
     return keyLine;
-}
-
-// Reads the next meaningful "key=value" line: strips '#' comments and
-// skips blank lines. Returns false at EOF. lineNo tracks physical lines
-// for errors.
-inline bool nextKeyLine(std::ifstream &file, const std::string &path,
-                        int &lineNo, KeyLine &out) {
-    std::string line;
-    while (std::getline(file, line)) {
-        ++lineNo;
-        line = stripComment(line);
-        if (!line.empty()) {
-            out = splitKeyValue(line, path, lineNo);
-            return true;
-        }
-    }
-    return false;
 }

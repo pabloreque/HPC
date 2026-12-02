@@ -52,15 +52,13 @@ jobs:
       - name: Run the Catch2 and pytest suites
         working-directory: PIC/build
         run: ctest --output-on-failure
-      # Every input file in examples/ (except data files read by another
-      # input, such as density_sine_profile.txt) must run to completion,
-      # each into its own group of one results.h5.
+      # Every input file in examples/ must run to completion, each into its
+      # own group of one results.h5.
       - name: Run the examples
         working-directory: PIC/build
         run: |
-          for input in ../examples/*.txt; do
-            name=$(basename "$input" .txt)
-            case "$name" in *_profile) continue ;; esac
+          for input in ../examples/*.ini; do
+            name=$(basename "$input" .ini)
             echo "::group::$name"
             ./pic_prequeijo "$input" results.h5 "/$name"
             echo "::endgroup::"
@@ -69,4 +67,4 @@ jobs:
       # the runner's cores, hence --oversubscribe).
       - name: Run a hybrid example on 3 MPI processes
         working-directory: PIC/build
-        run: mpirun --oversubscribe -np 3 ./pic_prequeijo ../examples/alfven_R.txt results.h5 /alfven_R_mpi
+        run: mpirun --oversubscribe -np 3 ./pic_prequeijo ../examples/alfven_R.ini results.h5 /alfven_R_mpi

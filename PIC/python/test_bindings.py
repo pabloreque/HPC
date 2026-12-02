@@ -6,6 +6,8 @@ input, same seed, hence bit-identical arrays), that NumPy profiles are
 loaded like a profile file, and that bad arguments raise clean errors.
 """
 
+import configparser
+import re
 import subprocess
 from pathlib import Path
 
@@ -26,22 +28,29 @@ ROUND_OFF = 4 * np.finfo(float).eps
 # --- Helpers --------------------------------------------------------------------------
 
 
-def shortened_input(tmp_path, example, steps=SHORT_STEPS):
-    """Copies an example input into tmp_path with its steps= replaced."""
-    lines = (EXAMPLES_DIR / example).read_text().splitlines()
-    lines = [f"steps={steps}" if line.startswith("steps=") else line for line in lines]
+def with_values(text, **values):
+    """Input file content with the values of some keys replaced."""
+    for key, value in values.items():
+        text, count = re.subn(rf"(?m)^{key} = .*$", f"{key} = {value}", text)
+        assert count == 1, key
+    return text
+
+
+def shortened_input(tmp_path, example, **values):
+    """Copies an example input into tmp_path with steps (and 'values') replaced."""
+    values = {"steps": SHORT_STEPS} | values
     path = tmp_path / example
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text(with_values((EXAMPLES_DIR / example).read_text(), **values))
     return path
 
 
 def input_value(input_path, key):
-    """Value of the key=value line 'key' of an input file, as a float."""
-    for line in Path(input_path).read_text().splitlines():
-        name, _, value = line.partition("=")
-        if name.strip() == key:
-            return float(value.split("#")[0])
-    raise KeyError(key)
+    """Value of 'key' in an input file, as a float, read by configparser."""
+    parser = configparser.ConfigParser()
+    parser.optionxform = str
+    parser.read(input_path)
+    sections = [name for name in parser.sections() if key in parser[name]]
+    return float(parser[sections[0]][key])
 
 
 def run_driver(driver, input_path, output_path, group):
@@ -75,7 +84,7 @@ def assert_same_arrays(expected, actual):
 
 
 def test_hybrid_history_matches_driver(tmp_path, driver):
-    input_path = shortened_input(tmp_path, "alfven_R.txt")
+    input_path = shortened_input(tmp_path, "alfven_R.ini")
     run_driver(driver, input_path, tmp_path / "driver.h5", "/run")
     driver_datasets, driver_attributes = read_group(tmp_path / "driver.h5", "/run")
 
@@ -91,7 +100,7 @@ def test_hybrid_history_matches_driver(tmp_path, driver):
 
 def test_save_includes_the_last_step(tmp_path, driver):
     # 200 steps with a snapshot every 30: step 200 is not one of them.
-    input_path = shortened_input(tmp_path, "alfven_L.txt")
+    input_path = shortened_input(tmp_path, "alfven_L.ini")
     assert SHORT_STEPS % input_value(input_path, "output_every") != 0
     run_driver(driver, input_path, tmp_path / "driver.h5", "/run")
     sim = pic.HybridSimulation.from_file(input_path)
@@ -105,7 +114,7 @@ def test_save_includes_the_last_step(tmp_path, driver):
 
 
 def test_run_defaults_to_the_input_steps(tmp_path):
-    input_path = shortened_input(tmp_path, "alfven_L.txt")
+    input_path = shortened_input(tmp_path, "alfven_L.ini")
     sim = pic.HybridSimulation.from_file(input_path)
     sim.run(SHORT_STEPS // 2)
     sim.run()
@@ -116,7 +125,7 @@ def test_run_defaults_to_the_input_steps(tmp_path):
 
 
 def test_current_state_matches_last_snapshot(tmp_path):
-    sim = pic.HybridSimulation.from_file(shortened_input(tmp_path, "alfven_R.txt"))
+    sim = pic.HybridSimulation.from_file(shortened_input(tmp_path, "alfven_R.ini"))
     sim.run()
     history, fields = sim.history(), sim.fields()
     assert fields["t"] == history["t"][-1]
@@ -149,7 +158,7 @@ def profile_columns():
     """Initial n, ux, uy, uz, vth on the primal nodes of the profile setup."""
     phase = 2 * np.pi * np.arange(PROFILE_NX) / PROFILE_NX
     return {
-        "n": 1.0 + 0.1 * np.cos(phase),
+        "density": 1.0 + 0.1 * np.cos(phase),
         "ux": 0.01 * np.sin(phase),
         "uy": 0.02 * np.cos(phase),
         "uz": np.zeros(PROFILE_NX),
@@ -168,9 +177,23 @@ def write_profile_input(tmp_path):
         comments="",
         fmt="%.17g",
     )
-    lines = [f"{key}={value}" for key, value in PROFILE_SETTINGS.items() if key != "B"]
-    lines += ["B=1 0 0", "profile_file=profile.txt"]
-    path = tmp_path / "input.txt"
+    sections = {
+        "run": {"mode": "hybrid"},
+        "grid": {},
+        "fields": {},
+        "ions": {},
+        "electrons": {},
+    }
+    section_of = {"nx": "grid", "length": "grid", "B": "fields"}
+    section_of |= {"ppc": "ions", "seed": "ions", "Te": "electrons"}
+    for key, value in PROFILE_SETTINGS.items():
+        sections[section_of.get(key, "run")][key] = value
+    sections["fields"]["B"] = "1 0 0"
+    sections["ions"]["profile_file"] = "profile.txt"
+    lines = []
+    for name, values in sections.items():
+        lines += [f"[{name}]"] + [f"{key} = {value}" for key, value in values.items()]
+    path = tmp_path / "input.ini"
     path.write_text("\n".join(lines) + "\n")
     return path
 
@@ -180,9 +203,7 @@ def test_numpy_profiles_match_profile_file(tmp_path):
     columns = profile_columns()
     from_arrays = pic.HybridSimulation(
         **PROFILE_SETTINGS,
-        density=columns["n"],
-        vth=columns["vth"],
-        bulk_velocity=np.column_stack([columns["ux"], columns["uy"], columns["uz"]]),
+        **columns,
     )
     from_file.run()
     from_arrays.run()
@@ -195,12 +216,20 @@ VALID_HYBRID = dict(nx=8, length=1.0, dt=1e-3, B=(1, 0, 0), ppc=2)
 @pytest.mark.parametrize(
     ("changes", "error", "message"),
     [
-        ({"density": np.ones(3)}, ValueError, "profile 'n' needs nx=8"),
+        ({"density": np.ones(3)}, ValueError, "profile 'density' needs nx=8"),
         ({"vth": -np.ones(8)}, ValueError, "vth must be >= 0"),
-        ({"bulk_velocity": np.zeros(8)}, ValueError, r"\(N, 3\) array"),
+        ({"ux": np.zeros(8), "uy": np.zeros(7)}, ValueError, "same length"),
         ({"ppc": 0}, ValueError, "ppc must be > 0"),
         ({"wave_branch": "X"}, ValueError, "expected R or L"),
-        ({"wave_mode": 1, "density": np.ones(8)}, ValueError, "uniform moments"),
+        ({"wave_branch": "R"}, ValueError, "wave_branch needs wave_mode > 0"),
+        ({"wave_mode": 1}, ValueError, "wave_mode needs wave_amplitude"),
+        ({"E": (0, 0, 0)}, TypeError, "unexpected keyword argument 'E'"),
+        ({"profile_file": "p"}, TypeError, "unexpected keyword argument"),
+        (
+            {"wave_mode": 1, "wave_amplitude": 0.1, "density": np.ones(8)},
+            ValueError,
+            "uniform moments",
+        ),
         ({"dt": np.inf}, ValueError, "dt must be finite"),
         ({"B": (np.nan, 0, 0)}, ValueError, "B must be finite"),
         ({"Te": np.inf}, ValueError, "Te must be finite"),
@@ -208,8 +237,8 @@ VALID_HYBRID = dict(nx=8, length=1.0, dt=1e-3, B=(1, 0, 0), ppc=2)
         ({"nu": np.inf}, ValueError, "nu must be finite"),
         ({"density": np.inf}, ValueError, "density must be finite"),
         ({"vth": np.inf}, ValueError, "vth must be finite"),
-        ({"density": np.full(8, np.inf)}, ValueError, "n must be finite"),
-        ({"bulk_velocity": np.full((8, 3), np.nan)}, ValueError, "u must be finite"),
+        ({"density": np.full(8, np.inf)}, ValueError, "density must be finite"),
+        ({"uz": np.full(8, np.nan)}, ValueError, "u must be finite"),
         ({"wave_mode": 1, "wave_amplitude": np.nan}, ValueError, "must be finite"),
         ({"steps": 2.5}, TypeError, "bad type for 'steps': 2.5"),
         ({"nx": "8"}, TypeError, "bad type for 'nx': '8'"),
@@ -224,8 +253,19 @@ def test_bad_hybrid_arguments_raise(changes, error, message):
 def test_missing_hybrid_key_raises():
     settings = dict(VALID_HYBRID)
     del settings["ppc"]
-    with pytest.raises(ValueError, match="missing required key 'ppc'"):
+    with pytest.raises(
+        ValueError, match="missing required keys for mode = hybrid: ppc"
+    ):
         pic.HybridSimulation(**settings)
+
+
+@pytest.mark.parametrize(
+    "path", sorted(EXAMPLES_DIR.glob("*.ini")), ids=lambda p: p.stem
+)
+def test_examples_are_standard_ini_files(path):
+    parser = configparser.ConfigParser()
+    parser.read(path)
+    assert parser["run"]["mode"] in ("hybrid", "test_particles")
 
 
 def test_unstable_settings_warn():
@@ -241,15 +281,7 @@ def test_infinite_length_raises():
 
 def blow_up_input(tmp_path, output_every):
     """Short wave input whose dt is 100 times above the stability limit."""
-    path = shortened_input(tmp_path, "alfven_L.txt")
-    lines = path.read_text().splitlines()
-    lines = ["dt=0.5" if line.startswith("dt=") else line for line in lines]
-    lines = [
-        f"output_every={output_every}" if line.startswith("output_every=") else line
-        for line in lines
-    ]
-    path.write_text("\n".join(lines) + "\n")
-    return path
+    return shortened_input(tmp_path, "alfven_L.ini", dt=0.5, output_every=output_every)
 
 
 # The second value takes no snapshot: only the check after the last step sees it.
@@ -287,16 +319,16 @@ def test_blow_up_fails_the_driver_without_output(tmp_path, driver):
 
 def test_wrong_mode_file_raises():
     with pytest.raises(ValueError, match="use run_test_particles"):
-        pic.HybridSimulation.from_file(EXAMPLES_DIR / "cyclotron.txt")
+        pic.HybridSimulation.from_file(EXAMPLES_DIR / "cyclotron.ini")
     with pytest.raises(ValueError, match="use HybridSimulation"):
-        pic.run_test_particles(EXAMPLES_DIR / "alfven_R.txt")
+        pic.run_test_particles(EXAMPLES_DIR / "alfven_R.ini")
 
 
 # --- Test particles -------------------------------------------------------------------
 
 
 def test_test_particles_match_driver(tmp_path, driver):
-    input_path = shortened_input(tmp_path, "multi_drift.txt")
+    input_path = shortened_input(tmp_path, "multi_drift.ini")
     run_driver(driver, input_path, tmp_path / "driver.h5", "/run")
     trajectories = pic.run_test_particles(input_path)
     for index, trajectory in enumerate(trajectories):
@@ -309,7 +341,7 @@ def test_test_particles_match_driver(tmp_path, driver):
 
 
 def test_test_particle_arrays_match_file(tmp_path, driver):
-    input_path = shortened_input(tmp_path, "multi_cyclotron.txt")
+    input_path = shortened_input(tmp_path, "multi_cyclotron.ini")
     run_driver(driver, input_path, tmp_path / "driver.h5", "/run")
     _, settings = read_group(tmp_path / "driver.h5", "/run")
     from_file = pic.run_test_particles(input_path)
@@ -369,7 +401,7 @@ def test_bad_command_line_fails_before_running(tmp_path, driver, arguments, mess
     (tmp_path / "text.h5").write_text("not HDF5")
     before = sorted(tmp_path.iterdir())
     result = subprocess.run(
-        [driver, EXAMPLES_DIR / "alfven_R.txt", *arguments],
+        [driver, EXAMPLES_DIR / "alfven_R.ini", *arguments],
         cwd=tmp_path,
         capture_output=True,
         text=True,

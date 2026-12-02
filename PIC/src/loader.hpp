@@ -73,7 +73,7 @@ struct PopulationSettings {
     // beta_i = 2 n vth^2/|B0|^2); 0 for a cold population.
     double vth = 0.0;
     // Seed of the thermal velocity draws (same seed, same run).
-    unsigned seed = 1;
+    int seed = 1;
     // Non-uniform initial moments; the bulk velocity is 0 when not given.
     NodeProfiles profiles;
 };

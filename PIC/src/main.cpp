@@ -1,9 +1,9 @@
 /*
 Pablo Requeijo, September 24 2026 (Session 2); October 1 2026 (Session 3).
 HPC coursework: PIC.
-Generic driver: reads .txt initial conditions, writes HDF5 results.
+Generic driver: reads .ini input files, writes HDF5 results.
 
-Reads arbitrary initial conditions from a .txt input file (see examples/)
+Reads arbitrary initial conditions from an .ini input file (see examples/)
 and runs one of two modes (see input_file.hpp):
 - test-particle mode: Boris pusher in uniform static E/B, optionally in a
   periodic box; writes one trajectory per particle;
@@ -17,20 +17,20 @@ time loop's wall-clock time is printed, for the scaling tests. Test-
 particle runs are not split: rank 0 runs them alone.
 
 Usage:
-  pic_prequeijo <input.txt> [output.h5] [group]
-  pic_prequeijo <input.txt> [output.h5] --group <group>
+  pic_prequeijo <input.ini> [output.h5] [group]
+  pic_prequeijo <input.ini> [output.h5] --group <group>
   pic_prequeijo --help
 Defaults: output.h5 = "results.h5", group = "/trajectory".
 If output.h5 exists it is opened read-write and the group is replaced;
 otherwise it is created. Each notebook dataset is one example run into
 its own group (full list in README.md), e.g.:
-  ./pic_prequeijo ../examples/cyclotron.txt results.h5 /cyclotron
-  ./pic_prequeijo ../examples/drift.txt results.h5 /drift
-  ./pic_prequeijo ../examples/periodic_drift.txt results.h5 /periodic_drift
-  ./pic_prequeijo ../examples/alfven_R.txt results.h5 /alfven_R
-  ./pic_prequeijo ../examples/alfven_L.txt results.h5 /alfven_L
-  ./pic_prequeijo ../examples/thermal_noise.txt results.h5 /thermal_noise
-  ./pic_prequeijo ../examples/density_sine.txt results.h5 /density_sine
+  ./pic_prequeijo ../examples/cyclotron.ini results.h5 /cyclotron
+  ./pic_prequeijo ../examples/drift.ini results.h5 /drift
+  ./pic_prequeijo ../examples/periodic_drift.ini results.h5 /periodic_drift
+  ./pic_prequeijo ../examples/alfven_R.ini results.h5 /alfven_R
+  ./pic_prequeijo ../examples/alfven_L.ini results.h5 /alfven_L
+  ./pic_prequeijo ../examples/thermal_noise.ini results.h5 /thermal_noise
+  ./pic_prequeijo ../examples/density_sine.ini results.h5 /density_sine
 */
 
 #include <H5Cpp.h>

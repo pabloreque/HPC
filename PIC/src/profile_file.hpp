@@ -4,15 +4,15 @@ Session 3, HPC coursework: hybrid PIC.
 Initial moment profile file (profile_file= in hybrid mode).
 
 Plain text; '#' comments and blank lines are skipped. The first line is
-a header naming the columns, any subset of n, ux, uy, uz, vth in any
+a header naming the columns, any subset of density, ux, uy, uz, vth in any
 order, followed by one row per primal node x_i = i*dx (exactly nx rows):
 
-  n     uy    vth
-  1.10  0.30  0.10
+  density  uy    vth
+  1.10     0.30  0.10
   ...
 
-Moments left out stay uniform (density=, u = 0, vth=). n must be > 0 and
-vth >= 0. The result is a NodeProfiles (loader.hpp), the same arrays a
+Moments left out stay uniform (density=, u = 0, vth=). density must be > 0
+and vth >= 0. The result is a NodeProfiles (loader.hpp), the same arrays a
 Python front end could pass directly.
 */
 #pragma once
@@ -30,8 +30,8 @@ Python front end could pass directly.
 #include "parse.hpp"
 #include "vector3.hpp"
 
-constexpr std::array<const char *, 5> kProfileColumns = {"n", "ux", "uy", "uz",
-                                                         "vth"};
+constexpr std::array<const char *, 5> kProfileColumns = {"density", "ux", "uy",
+                                                         "uz", "vth"};
 
 // The columns of a profile file, named by its header, in file order.
 struct ProfileTable {
@@ -57,18 +57,18 @@ inline void checkProfileHeader(const std::vector<std::string> &names) {
         require(std::find(kProfileColumns.begin(), kProfileColumns.end(),
                           name) != kProfileColumns.end(),
                 "unknown profile column '" + name +
-                    "' (expected n, ux, uy, uz, vth)");
+                    "' (expected density, ux, uy, uz, vth)");
         require(std::count(names.begin(), names.end(), name) == 1,
                 "profile column '" + name + "' appears twice");
     }
 }
 
-// Parses one value of column 'name': n must be > 0 and vth >= 0.
+// Parses one value of column 'name': density must be > 0 and vth >= 0.
 inline double parseProfileValue(const std::string &text,
                                 const std::string &name) {
     const double value = parseDouble(text, name);
-    if (name == "n") {
-        require(value > 0.0, "n must be > 0");
+    if (name == "density") {
+        require(value > 0.0, "density must be > 0");
     } else if (name == "vth") {
         require(value >= 0.0, "vth must be >= 0");
     }
@@ -142,19 +142,23 @@ inline std::vector<double> profileColumn(const ProfileTable &table,
     return {};
 }
 
-// The bulk velocity at every node from the ux, uy, uz columns (an absent
-// one is 0); empty if none of them is given.
-inline std::vector<Vector3> bulkVelocityRows(const ProfileTable &table) {
-    const std::vector<double> ux = profileColumn(table, "ux");
-    const std::vector<double> uy = profileColumn(table, "uy");
-    const std::vector<double> uz = profileColumn(table, "uz");
-    if (ux.empty() && uy.empty() && uz.empty()) {
-        return {};
+// The bulk velocity at every node from its components (an empty one is
+// 0); empty if they all are. Throws invalid_argument if their lengths
+// differ.
+inline std::vector<Vector3> bulkVelocityRows(const std::vector<double> &ux,
+                                             const std::vector<double> &uy,
+                                             const std::vector<double> &uz) {
+    const std::size_t count = std::max({ux.size(), uy.size(), uz.size()});
+    for (const std::vector<double> *u : {&ux, &uy, &uz}) {
+        require(u->empty() || u->size() == count,
+                "ux, uy and uz must have the same length");
     }
-    std::vector<Vector3> rows(rowCount(table));
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        rows[i] = Vector3{ux.empty() ? 0.0 : ux[i], uy.empty() ? 0.0 : uy[i],
-                          uz.empty() ? 0.0 : uz[i]};
+    const auto value = [](const std::vector<double> &u, std::size_t i) {
+        return u.empty() ? 0.0 : u[i];
+    };
+    std::vector<Vector3> rows(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        rows[i] = Vector3{value(ux, i), value(uy, i), value(uz, i)};
     }
     return rows;
 }
@@ -162,6 +166,9 @@ inline std::vector<Vector3> bulkVelocityRows(const ProfileTable &table) {
 // Reads a profile file with nx rows into the initial node profiles.
 inline NodeProfiles readProfileFile(const std::string &path, int nx) {
     const ProfileTable table = readProfileTable(path, nx);
-    return NodeProfiles{profileColumn(table, "n"), bulkVelocityRows(table),
+    return NodeProfiles{profileColumn(table, "density"),
+                        bulkVelocityRows(profileColumn(table, "ux"),
+                                         profileColumn(table, "uy"),
+                                         profileColumn(table, "uz")),
                         profileColumn(table, "vth")};
 }
