@@ -135,13 +135,40 @@ def test_current_state_matches_last_snapshot(tmp_path):
     assert fields["t"] == history["t"][-1]
     for name in ("Ex", "Ey", "Ez", "Bx", "By", "Bz", "n", "ux", "uy", "uz", "Ti"):
         assert np.array_equal(fields[name], history[name][-1]), name
+    total = fields["energy_magnetic"] + fields["energy_kinetic"]
+    assert fields["energy_total"] == total
+    for name in ("energy_magnetic", "energy_kinetic", "energy_total"):
+        assert fields[name] == history[name][-1]
+
+
+def test_particles_match_the_grid_moments():
+    sim = pic.HybridSimulation(**(VALID_HYBRID | {"vth": 0.1, "uz": np.full(8, 0.5)}))
     particles = sim.particles()
-    assert particles["v"].shape == (len(particles["x"]), 3)
-    energies = sim.energies()
-    assert energies["total"] == energies["magnetic"] + energies["kinetic"]
-    for name, value in energies.items():
-        assert fields[f"energy_{name}"] == value
-        assert history[f"energy_{name}"][-1] == value
+    assert {values.shape for values in particles.values()} == {(16,)}
+    dx = VALID_HYBRID["length"] / VALID_HYBRID["nx"]
+    speed2 = particles["vx"] ** 2 + particles["vy"] ** 2 + particles["vz"] ** 2
+    kinetic = 0.5 * np.sum(particles["weight"] * speed2) * dx
+    fields = sim.fields()
+    assert kinetic == pytest.approx(fields["energy_kinetic"], rel=1e-13)
+    for name in ("x", "y", "z"):
+        flux = np.sum(particles["weight"] * particles["v" + name])
+        expected = np.sum(fields["n"] * fields["u" + name])
+        assert flux == pytest.approx(expected, rel=1e-13)
+
+
+@pytest.mark.parametrize(
+    ("name", "group", "message"),
+    [
+        ("a.hdf5", "/run", "must end in .h5"),
+        ("a.h5", "", "bad group ''"),
+        ("a.h5", "/x/y", "bad group '/x/y'"),
+    ],
+)
+def test_save_rejects_the_names_the_driver_rejects(tmp_path, name, group, message):
+    sim = pic.HybridSimulation(**VALID_HYBRID)
+    with pytest.raises(ValueError, match=message):
+        sim.save(tmp_path / name, group)
+    assert list(tmp_path.iterdir()) == []
 
 
 # Small profile setup written both as a .txt + profile file and as NumPy
@@ -555,6 +582,14 @@ def test_wave_frequency_at_k_di_1():
     assert pic.wave_frequency(1.0, "R") == pytest.approx(-golden_ratio, rel=ROUND_OFF)
     k = np.linspace(0.1, 3.0, 12).reshape(3, 4)
     assert pic.wave_frequency(k, "R").shape == k.shape
+
+
+@pytest.mark.parametrize("k", [0.0, -1.0, np.nan, [1.0, 0.0]])
+def test_wave_frequencies_need_positive_wavenumbers(k):
+    with pytest.raises(ValueError, match="k must be > 0"):
+        pic.wave_frequency(k, "R")
+    with pytest.raises(ValueError, match="k must be > 0"):
+        pic.discrete_wave_frequency(k, 0.1, 4, "L")
 
 
 def test_discrete_wave_frequency_matches_its_formula():

@@ -2,6 +2,11 @@
 
 Sessions 2 and 3 are described in the [README](README.md) (tags `session-2` and `session-3-unstable`). Later work:
 
+## December 2 2026: Review, part 7a (Python interface)
+
+- **Same names everywhere**. `particles()` returns `x`, `vx`, `vy`, `vz`, `weight` instead of `v`, and `energies()` is removed (`fields()` has the energies).
+- **Checks**. `save()` rejects the same file and group names as the driver, and the wave frequencies reject $k \le 0$.
+
 ## December 2 2026: Review, part 6 (MPI and main program)
 
 - **Safe writes**. The output is written to a `.part` copy that replaces the file only once it is complete. Before, a write that failed made the whole file unreadable, with every earlier run in it. Saving needs room for both copies, and a `.part` left by an interrupted run must be deleted.

@@ -11,7 +11,7 @@ arrays named like the driver's HDF5 datasets.
   history = sim.history()          # t, x_primal, x_dual, Ex, ..., Ti
   sim.save("build/results.h5", "/alfven_R")
 
-  trajectories = pic.run_test_particles("examples/cyclotron.ini")
+  run = pic.run_test_particles("examples/cyclotron.ini")   # t, x, ..., vz
 
 Every array returned is a copy: modifying it does not change the run.
 */
@@ -24,7 +24,6 @@ Every array returned is a copy: modifying it does not change the run.
 
 #include <array>
 #include <cstddef>
-#include <exception>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -34,6 +33,7 @@ Every array returned is a copy: modifying it does not change the run.
 #include <vector>
 
 #include "grid.hpp"
+#include "input_cli.hpp"
 #include "input_file.hpp"
 #include "input_hybrid.hpp"
 #include "input_parse.hpp"
@@ -72,20 +72,6 @@ py::array_t<double> toArray(const std::vector<double> &values, std::size_t rows,
     const std::vector<py::ssize_t> shape = {static_cast<py::ssize_t>(rows),
                                             static_cast<py::ssize_t>(columns)};
     return py::array_t<double>(shape, values.data());
-}
-
-// Copies 3D vectors into an (N x 3) NumPy array.
-py::array_t<double> toArray(const std::vector<Vector3> &vectors) {
-    py::array_t<double> array(
-        std::vector<py::ssize_t>{static_cast<py::ssize_t>(vectors.size()), 3});
-    auto out = array.mutable_unchecked<2>();
-    for (py::ssize_t i = 0; i < out.shape(0); ++i) {
-        const Vector3 &vector = vectors[static_cast<std::size_t>(i)];
-        out(i, 0) = vector.x;
-        out(i, 1) = vector.y;
-        out(i, 2) = vector.z;
-    }
-    return array;
 }
 
 // Copies a 1D array argument 'name' into a vector of doubles.
@@ -274,41 +260,38 @@ py::dict currentFieldArrays(const HybridRun &run) {
     return arrays;
 }
 
-// The macroparticles at the current time: x (N), v (N x 3), weight (N).
+// The macroparticles at the current time: x, vx, vy, vz and weight, one
+// value per particle.
 py::dict particleArrays(const HybridState &state) {
-    std::vector<double> position, weight;
-    std::vector<Vector3> velocity;
+    std::vector<double> x, vx, vy, vz, weight;
     for (const Particle1D &particle : state.particles) {
-        position.push_back(particle.position);
-        velocity.push_back(particle.velocity);
+        x.push_back(particle.position);
+        vx.push_back(particle.velocity.x);
+        vy.push_back(particle.velocity.y);
+        vz.push_back(particle.velocity.z);
         weight.push_back(particle.weight);
     }
     py::dict arrays;
-    arrays["x"] = toArray(position);
-    arrays["v"] = toArray(velocity);
+    arrays["x"] = toArray(x);
+    arrays["vx"] = toArray(vx);
+    arrays["vy"] = toArray(vy);
+    arrays["vz"] = toArray(vz);
     arrays["weight"] = toArray(weight);
     return arrays;
 }
 
-// Magnetic, kinetic and total energy of the current state, as a dict.
-py::dict energyDict(const HybridState &state) {
-    const Energies w = energies(state);
-    py::dict values;
-    values["magnetic"] = w.magnetic;
-    values["kinetic"] = w.kinetic;
-    values["total"] = w.total;
-    return values;
-}
-
 // Writes the history and settings of 'run' to group 'groupName' of the
-// HDF5 file 'path', exactly as the C++ driver does.
+// HDF5 file 'path', exactly as the C++ driver does. Throws
+// invalid_argument on the names that the driver rejects.
 void saveRun(const HybridRun &run, const std::filesystem::path &path,
              const std::string &groupName) {
     Input settings = run.input;
     settings.numSteps = run.step;
-    saveRunGroup(path.string(), groupName, settings, [&](H5::Group &group) {
-        writeFieldHistory(group, savedSnapshots(run), run.state.grid);
-    });
+    saveRunGroup(
+        checkedOutputPath(path.string()), normalizedGroupName(groupName),
+        settings, [&](H5::Group &group) {
+            writeFieldHistory(group, savedSnapshots(run), run.state.grid);
+        });
 }
 
 // Emits each stability warning of 'run' as a Python RuntimeWarning.
@@ -408,12 +391,14 @@ std::vector<Particle3D> particlesFromArrays(const py::handle &q,
 // ---------------------------------------------------------------------------
 
 // Applies 'frequency' to every wavenumber of k: a number for a scalar k,
-// an array of the same shape otherwise.
+// an array of the same shape otherwise. Throws invalid_argument if a
+// wavenumber is not > 0.
 py::object mapWavenumbers(const DoubleArray &k,
                           const std::function<double(double)> &frequency) {
     py::array_t<double> omega(
         std::vector<py::ssize_t>(k.shape(), k.shape() + k.ndim()));
     for (py::ssize_t i = 0; i < k.size(); ++i) {
+        require(k.data()[i] > 0.0, "k must be > 0");
         omega.mutable_data()[i] = frequency(k.data()[i]);
     }
     if (k.ndim() == 0) {
@@ -614,13 +599,7 @@ void bindHybridSimulation(py::module_ &module) {
             [](const HybridSimulation &sim) {
                 return particleArrays(sim.state().state);
             },
-            "Macroparticles now: x (N,), v (N, 3), weight (N,).")
-        .def(
-            "energies",
-            [](const HybridSimulation &sim) {
-                return energyDict(sim.state().state);
-            },
-            "Magnetic, kinetic (from the particles) and total energy now.")
+            "Macroparticles now: x, vx, vy, vz and weight, of shape (N,).")
         .def(
             "max_div_b",
             [](const HybridSimulation &sim) {
@@ -634,7 +613,7 @@ void bindHybridSimulation(py::module_ &module) {
             py::arg("path"), py::arg("group"),
             "Writes the snapshots, the current state and the settings to an "
             "HDF5 group, like the C++ driver (other groups of the file are "
-            "kept).")
+            "kept). `path` must end in .h5 and `group` be a single name.")
         .def_property_readonly(
             "step",
             [](const HybridSimulation &sim) { return sim.state().step; },
@@ -683,23 +662,10 @@ void bindTestParticles(py::module_ &module) {
         py::arg("length") = py::none(), kRunTestParticlesDoc);
 }
 
-// Turns HDF5 errors into Python RuntimeError with the library's message.
-void translateHdf5Errors(std::exception_ptr error) {
-    try {
-        if (error) {
-            std::rethrow_exception(error);
-        }
-    } catch (const H5::Exception &hdf5Error) {
-        PyErr_SetString(PyExc_RuntimeError,
-                        ("HDF5 error: " + hdf5Error.getDetailMsg()).c_str());
-    }
-}
-
 PYBIND11_MODULE(pic_prequeijo, module) {
     module.doc() = "1D3V hybrid PIC and Boris test particles (C++ core).";
-    // HDF5 errors are reported by the translator, not printed by HDF5.
+    // HDF5 errors become Python exceptions: HDF5 must not print them too.
     H5::Exception::dontPrint();
-    py::register_exception_translator(translateHdf5Errors);
     bindHybridSimulation(module);
     bindTestParticles(module);
     module.def("wave_frequency", &waveFrequencies, py::arg("k"),

@@ -9,6 +9,8 @@ Command-line parsing for the generic driver.
 #include <stdexcept> // std::runtime_error for invalid CLI arguments
 #include <string>
 
+#include "input_parse.hpp"
+
 struct RunConfig {
     std::string inputPath;
     std::string outputPath = "results.h5";
@@ -25,23 +27,20 @@ inline bool hasH5Suffix(const std::string &arg) {
 // Positionals are the arguments after the input file: [output.h5] [group].
 constexpr int kMaxPositionals = 2;
 
-// The output path in 'arg'. Throws runtime_error unless it ends in ".h5".
+// The output path in 'arg'. Throws invalid_argument unless it ends in
+// ".h5".
 inline std::string checkedOutputPath(const std::string &arg) {
-    if (!hasH5Suffix(arg)) {
-        throw std::runtime_error("output file '" + arg + "' must end in .h5");
-    }
+    require(hasH5Suffix(arg), "output file '" + arg + "' must end in .h5");
     return arg;
 }
 
-// The group name with its leading '/'. Throws runtime_error unless it is
+// The group name with its leading '/'. Throws invalid_argument unless it is
 // one non-empty name (no subgroups).
 inline std::string normalizedGroupName(const std::string &groupName) {
     const bool hasSlash = !groupName.empty() && groupName.front() == '/';
     const std::string name = hasSlash ? groupName.substr(1) : groupName;
-    if (name.empty() || name.find('/') != std::string::npos) {
-        throw std::runtime_error("bad group '" + groupName +
-                                 "', expected one name such as /run");
-    }
+    require(!name.empty() && name.find('/') == std::string::npos,
+            "bad group '" + groupName + "', expected one name such as /run");
     return "/" + name;
 }
 

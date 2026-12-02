@@ -130,8 +130,8 @@ sim = pic.HybridSimulation(nx=64, length=20 * np.pi, dt=0.05, steps=2600,
 sim.run()               # up to steps=; sim.run(100) advances 100 more steps
 h = sim.history()       # dict with the datasets of the HDF5 file (see Output)
 sim.fields()            # the same quantities now
-sim.particles()         # x (N,), v (N, 3), weight (N,)
-sim.energies(), sim.max_div_b(), sim.time, sim.step, sim.timestep_limit
+sim.particles()         # x, vx, vy, vz, weight (one value per particle)
+sim.max_div_b(), sim.time, sim.step, sim.timestep_limit
 sim.save("build/results.h5", "/density_sine")   # same layout as the driver
 
 # Test-particle mode: one dict with the datasets of the HDF5 file;
