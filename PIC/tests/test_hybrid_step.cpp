@@ -27,6 +27,7 @@ each check and the origin of each tolerance.
 #include "hybrid_step.hpp"
 #include "loader.hpp"
 #include "scenarios.hpp"
+#include "simulation.hpp"
 #include "tolerances.hpp"
 
 namespace {
@@ -397,6 +398,21 @@ HybridScenario checkEigenmode(WaveBranch branch, double periods) {
     return scenario;
 }
 
+// Input of a small uniform plasma that takes a snapshot every 4 steps.
+Input smallHybridInput() {
+    HybridSettings settings;
+    settings.nx = 8;
+    settings.outputEvery = 4;
+    settings.population.ppc = 2;
+    Input input;
+    input.dt = 0.01;
+    input.numSteps = 10;
+    input.B = Vector3{1.0, 0.0, 0.0};
+    input.length = 8.0;
+    input.hybrid = settings;
+    return input;
+}
+
 // Cells of the parallel push test: 4 particles per cell give 4096
 // particles, above kParallelPushMinParticles, so pushAll runs on several
 // threads when OpenMP is enabled.
@@ -524,6 +540,9 @@ TEST_CASE("The timestep limit matches the ICN stability boundary",
         roundoffTolerance(kDispersionOperations, whistlerLimit);
     REQUIRE(timestepLimit(grid, 1.0, 1.0, {}) ==
             Catch::Approx(whistlerLimit).margin(roundoff));
+    // Twice the density and three times the field: 2/3 of that limit.
+    REQUIRE(timestepLimit(grid, 3.0, 2.0, {}) ==
+            Catch::Approx(whistlerLimit * 2.0 / 3.0).margin(roundoff));
     REQUIRE(exactStabilityLimit(grid, {}) ==
             Catch::Approx(whistlerLimit).margin(roundoff));
     // With dissipation the boundary radius along the ray of rate + i omega
@@ -612,4 +631,55 @@ TEST_CASE("The particle push is bit for bit the same on any number of threads",
     // Particles are independent, so splitting them among threads changes
     // neither the operations nor their order: no tolerance.
     REQUIRE(countPushMismatches(scenario.state, kWaveDt) == 0);
+}
+
+TEST_CASE("The push wraps a particle that leaves the box",
+          "[hybrid][periodic]") {
+    const Grid1D grid = makeGrid(8, 4.0);
+    const Particle1D leaving{3.75, Vector3{1.0, 0.0, 0.0}, Species{1.0, 1.0}};
+    // No fields, so x = 3.75 + 0.5 = 4.25, which is 0.25 (exact in binary).
+    const std::vector<Particle1D> pushed = pushAll(
+        {leaving}, makeElectricField(grid), makeMagneticField(grid), grid, 0.5);
+    REQUIRE(pushed.front().position == 0.25);
+}
+
+TEST_CASE("The energies and div B match values computed by hand",
+          "[hybrid][diagnostics]") {
+    const Grid1D grid = makeGrid(8, 4.0);
+    const Particle1D particle{1.0, Vector3{1.0, 2.0, 2.0}, Species{1.0, 2.0},
+                              0.5};
+    HybridState state{grid,
+                      makeElectricField(grid),
+                      makeMagneticField(grid),
+                      {particle},
+                      Moments{}};
+    state.B.x.values[3] = 2.0;
+    // dx = 1/2. W_B = (2^2/2) dx = 1, W_K = 0.5 * 2 * 9/2 * dx = 2.25 and
+    // dBx/dx = 2/dx = 4: exact in binary.
+    REQUIRE(energies(state).magnetic == 1.0);
+    REQUIRE(energies(state).kinetic == 2.25);
+    REQUIRE(energies(state).total == 3.25);
+    REQUIRE(maxDivergenceB(state) == 4.0);
+}
+
+TEST_CASE("Saved snapshots include the initial and the last step",
+          "[hybrid][snapshot]") {
+    HybridRun run = startHybridRun(smallHybridInput());
+    const double dt = run.input.dt;
+    advanceHybridRun(run, 8);
+    // Step 8 is a snapshot already: nothing to add.
+    REQUIRE(snapshotTimes(savedSnapshots(run)) ==
+            std::vector<double>{0.0, 4 * dt, 8 * dt});
+    advanceHybridRun(run, 2);
+    REQUIRE(snapshotTimes(run.history) ==
+            std::vector<double>{0.0, 4 * dt, 8 * dt});
+    REQUIRE(snapshotTimes(savedSnapshots(run)) ==
+            std::vector<double>{0.0, 4 * dt, 8 * dt, 10 * dt});
+}
+
+TEST_CASE("A single ICN correction triggers a warning", "[hybrid][stability]") {
+    Input input = smallHybridInput();
+    REQUIRE(correctionWarning(input).empty());
+    input.hybrid->iterations = 1;
+    REQUIRE_FALSE(correctionWarning(input).empty());
 }

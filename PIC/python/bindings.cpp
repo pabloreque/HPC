@@ -321,7 +321,7 @@ void saveRun(const HybridRun &run, const std::filesystem::path &path,
     Input settings = run.input;
     settings.numSteps = run.step;
     writeRunAttributes(group, settings);
-    writeFieldHistory(group, run.history, run.state.grid);
+    writeFieldHistory(group, savedSnapshots(run), run.state.grid);
 }
 
 // Emits each stability warning of 'run' as a Python RuntimeWarning.
@@ -650,8 +650,9 @@ void bindHybridSimulation(py::module_ &module) {
             [](const HybridSimulation &sim, const std::filesystem::path &path,
                const std::string &group) { saveRun(sim.state(), path, group); },
             py::arg("path"), py::arg("group"),
-            "Writes the snapshots and settings to an HDF5 group, like the "
-            "C++ driver (other groups of the file are kept).")
+            "Writes the snapshots, the current state and the settings to an "
+            "HDF5 group, like the C++ driver (other groups of the file are "
+            "kept).")
         .def_property_readonly(
             "step",
             [](const HybridSimulation &sim) { return sim.state().step; },
@@ -669,7 +670,7 @@ void bindHybridSimulation(py::module_ &module) {
                 return hybridTimestepLimit(run.input, run.state.grid);
             },
             "Approximate stability limit on dt (grid-scale whistler and "
-            "hyper-resistivity).")
+            "resistive damping).")
         .def("__repr__", &HybridSimulation::repr);
 }
 

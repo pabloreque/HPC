@@ -2,6 +2,12 @@
 
 Sessions 2 and 3 are described in the [README](README.md) (tags `session-2` and `session-3-unstable`). Later work:
 
+## December 2 2026: Review, part 4 (time step and run loop)
+
+- **Last step saved**. The driver and `save()` also write the last step when `steps` is not a multiple of `output_every`; that last interval is then shorter than the others. `history()` does not change.
+- **Blown-up runs stay put**. Calling `run()` again after a blow-up repeats the error instead of advancing.
+- **Tests**. Wrap in the push, energies and div B by hand, the timestep limit with another density and field, the saved times and the single-correction warning.
+
 ## December 2 2026: Review, part 3 (field solver and initial load)
 
 - **Time step warning**. `timestepLimit` includes the resistivity `eta`; before, a large `eta` could blow up without a warning.

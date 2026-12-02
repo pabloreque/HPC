@@ -154,8 +154,10 @@ inline void recordSnapshot(HybridRun &run) {
 
 // Advances 'run' by 'steps' hybrid steps, taking a snapshot every
 // output_every steps counted from t = 0. Throws runtime_error if the run
-// blows up (checked at every snapshot and after the last step).
+// blows up (checked before the first step, so a run that already blew up
+// stays where it is, at every snapshot and after the last step).
 inline void advanceHybridRun(HybridRun &run, int steps) {
+    requireFiniteEnergy(run);
     const int outputEvery = run.input.hybrid->outputEvery;
     for (int k = 0; k < steps; ++k) {
         hybridStep(run.state, run.params);
@@ -165,6 +167,16 @@ inline void advanceHybridRun(HybridRun &run, int steps) {
         }
     }
     requireFiniteEnergy(run);
+}
+
+// The snapshots written to a file: the history of 'run' plus its current
+// state, unless that one is already the last snapshot. Collective.
+inline std::vector<FieldSnapshot> savedSnapshots(const HybridRun &run) {
+    std::vector<FieldSnapshot> snapshots = run.history;
+    if (run.step % run.input.hybrid->outputEvery != 0) {
+        snapshots.push_back(takeSnapshot(run.state, currentTime(run)));
+    }
+    return snapshots;
 }
 
 // Largest |dBx/dx|: the discrete div B of the 1D Yee mesh.

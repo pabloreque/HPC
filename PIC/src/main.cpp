@@ -157,13 +157,15 @@ double timedAdvance(HybridRun &run, int steps) {
     return elapsed.count();
 }
 
-// Writes the field history of a finished hybrid run to the output group.
-void writeHybridOutput(const HybridRun &run, const RunConfig &config) {
+// Writes the snapshots of a finished hybrid run to the output group.
+void writeHybridOutput(const HybridRun &run,
+                       const std::vector<FieldSnapshot> &snapshots,
+                       const RunConfig &config) {
     H5::H5File file;
     H5::Group group = openRunGroup(file, run.input, config);
-    writeFieldHistory(group, run.history, run.state.grid);
-    std::cout << "Wrote " << run.history.size() << " snapshot"
-              << (run.history.size() == 1 ? "" : "s") << " from '"
+    writeFieldHistory(group, snapshots, run.state.grid);
+    std::cout << "Wrote " << snapshots.size() << " snapshot"
+              << (snapshots.size() == 1 ? "" : "s") << " from '"
               << config.inputPath << "' to '" << config.outputPath
               << config.groupName << "'\n";
 }
@@ -176,9 +178,11 @@ void runHybrid(const Input &input, const RunConfig &config) {
     printEnergies("initial", run.state);
     const double loopSeconds = timedAdvance(run, input.numSteps);
     printEnergies("final  ", run.state);
+    // Collective, so outside the rank 0 branch.
+    const std::vector<FieldSnapshot> snapshots = savedSnapshots(run);
     if (isRootProcess()) {
         std::printf("  time loop: %.6f s\n", loopSeconds);
-        writeHybridOutput(run, config);
+        writeHybridOutput(run, snapshots, config);
     }
 }
 

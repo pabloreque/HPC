@@ -89,6 +89,21 @@ def test_hybrid_history_matches_driver(tmp_path, driver):
     assert_same_arrays(driver_attributes, python_attributes)
 
 
+def test_save_includes_the_last_step(tmp_path, driver):
+    # 200 steps with a snapshot every 30: step 200 is not one of them.
+    input_path = shortened_input(tmp_path, "alfven_L.txt")
+    assert SHORT_STEPS % input_value(input_path, "output_every") != 0
+    run_driver(driver, input_path, tmp_path / "driver.h5", "/run")
+    sim = pic.HybridSimulation.from_file(input_path)
+    sim.run()
+    sim.save(tmp_path / "python.h5", "/run")
+    saved, _ = read_group(tmp_path / "driver.h5", "/run")
+    assert_same_arrays(saved, read_group(tmp_path / "python.h5", "/run")[0])
+    assert saved["t"][-1] == sim.time
+    assert np.array_equal(saved["By"][-1], sim.fields()["By"])
+    assert len(sim.history()["t"]) == len(saved["t"]) - 1
+
+
 def test_run_defaults_to_the_input_steps(tmp_path):
     input_path = shortened_input(tmp_path, "alfven_L.txt")
     sim = pic.HybridSimulation.from_file(input_path)
@@ -233,6 +248,17 @@ def test_blow_up_raises(tmp_path, output_every):
     with pytest.raises(RuntimeError, match="blew up"):
         sim.run()
     assert all(np.isfinite(values).all() for values in sim.history().values())
+
+
+@pytest.mark.filterwarnings("ignore:dt=:RuntimeWarning")
+def test_blown_up_run_does_not_advance(tmp_path):
+    sim = pic.HybridSimulation.from_file(blow_up_input(tmp_path, 30))
+    with pytest.raises(RuntimeError, match="blew up"):
+        sim.run()
+    step = sim.step
+    with pytest.raises(RuntimeError, match=f"at step {step} "):
+        sim.run()
+    assert sim.step == step
 
 
 def test_blow_up_fails_the_driver_without_output(tmp_path, driver):
