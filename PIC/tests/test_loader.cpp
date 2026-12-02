@@ -221,6 +221,98 @@ LoadErrors loadTolerances(int nx, int ppc, bool warm) {
     return tolerances;
 }
 
+// Cells and particles per cell of the noise-scaling test: ppc grows by 4
+// each time, so the noise should halve each time.
+constexpr int kNoiseCells = 64;
+const std::array<int, 4> kNoisePpc = {125, 500, 2000, 8000};
+
+// Sum over nodes of (a_i - b_i)^2.
+double squaredDifference(const Field &a, const Field &b) {
+    double sum = 0.0;
+    for (std::size_t i = 0; i < a.values.size(); ++i) {
+        const double difference = a.values[i] - b.values[i];
+        sum += difference * difference;
+    }
+    return sum;
+}
+
+// Deposited moments of the sampled population, warm or cold.
+Moments sampledMoments(const Grid1D &grid, int ppc, bool warm) {
+    return depositMoments(
+        loadPlasma(sampledPopulation(grid, ppc, warm), WaveSettings{}, grid),
+        grid);
+}
+
+// RMS over nodes and components of the thermal noise of the deposited
+// bulk velocity. Positions and weights do not depend on the draws, so a
+// warm and a cold load share them and u_warm - u_cold is the noise alone,
+// without the smoothing error.
+double bulkVelocityNoiseRms(int ppc) {
+    const Grid1D grid = makeGrid(kNoiseCells, kBoxLength);
+    const Moments warm = sampledMoments(grid, ppc, true);
+    const Moments cold = sampledMoments(grid, ppc, false);
+    const double sum = squaredDifference(warm.velocity.x, cold.velocity.x) +
+                       squaredDifference(warm.velocity.y, cold.velocity.y) +
+                       squaredDifference(warm.velocity.z, cold.velocity.z);
+    return std::sqrt(sum / (3.0 * grid.nx));
+}
+
+// Slope and Pearson correlation coefficient of a least-squares line.
+struct LineFit {
+    double slope;
+    double correlation;
+};
+
+// Mean of the values.
+double mean(const std::vector<double> &values) {
+    double sum = 0.0;
+    for (double value : values) {
+        sum += value;
+    }
+    return sum / values.size();
+}
+
+// Sum of (a_i - mean a)(b_i - mean b).
+double centeredProduct(const std::vector<double> &a,
+                       const std::vector<double> &b) {
+    const double meanA = mean(a), meanB = mean(b);
+    double sum = 0.0;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        sum += (a[i] - meanA) * (b[i] - meanB);
+    }
+    return sum;
+}
+
+// Least-squares line through the points (x_i, y_i).
+LineFit fitLine(const std::vector<double> &x, const std::vector<double> &y) {
+    const double sxx = centeredProduct(x, x);
+    const double syy = centeredProduct(y, y);
+    const double sxy = centeredProduct(x, y);
+    return LineFit{sxy / sxx, sxy / std::sqrt(sxx * syy)};
+}
+
+// Independent noise samples behind one RMS: 3 components on every node,
+// but neighbouring nodes share a cell of particles, so only every other
+// node is counted (conservative).
+double independentNoiseSamples() {
+    return 3.0 * kNoiseCells / 2.0;
+}
+
+// Standard deviation of log(RMS) of M independent Gaussian samples: the
+// sample variance has relative spread sqrt(2/M), halved by the log of
+// the root.
+double logRmsSpread() {
+    return 1.0 / std::sqrt(2.0 * independentNoiseSamples());
+}
+
+// Chi-square with 2 degrees of freedom (4 points minus 2 fitted
+// parameters) exceeded with the same probability p as kNoiseSigmas
+// standard deviations: P(chi2 > c) = exp(-c/2) = p.
+double residualChiSquareBound() {
+    const double probability = std::erfc(kNoiseSigmas / std::sqrt(2.0));
+    return -2.0 * std::log(probability);
+}
+
 } // namespace
 
 TEST_CASE("A cold load deposits the analytic density and bulk velocity",
@@ -283,4 +375,29 @@ TEST_CASE("A warm load deposits the analytic moments within the noise",
     REQUIRE(errors.density < tolerances.density);
     REQUIRE(errors.bulkVelocity < tolerances.bulkVelocity);
     REQUIRE(errors.thermalSpeed < tolerances.thermalSpeed);
+}
+
+TEST_CASE("Thermal noise of the bulk velocity falls as 1/sqrt(ppc)",
+          "[loader][noise]") {
+    // Monte Carlo: each node moment is a weighted mean of N independent
+    // thermal draws, so its standard deviation is vth/sqrt(N). A line
+    // through log(noise) against log(ppc) must have slope -1/2.
+    std::vector<double> logPpc, logNoise;
+    for (int ppc : kNoisePpc) {
+        logPpc.push_back(std::log(ppc));
+        logNoise.push_back(std::log(bulkVelocityNoiseRms(ppc)));
+    }
+    const LineFit fit = fitLine(logPpc, logNoise);
+    const double spreadOfLogPpc = centeredProduct(logPpc, logPpc);
+    CAPTURE(fit.slope, fit.correlation);
+    // Slope of a least-squares line: std dev sigma/sqrt(Sxx).
+    REQUIRE(fit.slope ==
+            Catch::Approx(-0.5).margin(kNoiseSigmas * logRmsSpread() /
+                                       std::sqrt(spreadOfLogPpc)));
+    // r^2 = 1 - SS_res/SS_tot, with SS_res at most chi2 sigma^2 and
+    // SS_tot = slope^2 Sxx for the expected slope -1/2.
+    const double residual =
+        residualChiSquareBound() * logRmsSpread() * logRmsSpread();
+    const double minimumR2 = 1.0 - residual / (0.25 * spreadOfLogPpc);
+    REQUIRE(fit.correlation < -std::sqrt(minimumR2));
 }

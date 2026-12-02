@@ -1,6 +1,6 @@
 # Tests
 
-The Catch2 suite (`tests/`, 49 test cases, plus 4 in `test_mpi.cpp` run on several MPI processes) checks the code against physics with a known answer: closed-form orbits, conservation laws, analytic dispersion relations, convergence orders and stability boundaries. Below is the physical motivation of each test and where each of its tolerances comes from.
+The Catch2 suite (`tests/`, 56 test cases, plus 4 in `test_mpi.cpp` run on several MPI processes) checks the code against physics with a known answer: closed-form orbits, conservation laws, analytic dispersion relations, convergence orders and stability boundaries. Below is the physical motivation of each test and where each of its tolerances comes from.
 
 Run them from `PIC/build`:
 
@@ -72,6 +72,12 @@ The deposit and the gather use the linear (order-1 B-spline) shape. These tests 
 | Charge across the seam | The shape weights of each particle add to 1, so the total deposited charge equals the total particle charge, including particles near $x = L$ that deposit on nodes $n_x - 1$ and 0. |
 | Particle near $x = L$ | The weights $1 - s$ and $s$ go to the two nearest nodes across the periodic seam. |
 | Linear fields | Linear interpolation reproduces constant and linear fields exactly, on both primal and dual nodes. |
+| One particle, weights $1-f$, $f$ | A particle at fraction $f$ of cell $i$ gives exactly $1-f$ to node $i$ and $f$ to node $i+1$, for $f = 0$ (on a node: node $i+1$ gets nothing) up to $0.875$, in the first, a middle and the last cell. |
+| Particle at exactly $x = L$ | $x = L$ is the same point as $x = 0$ on the periodic circle, so both deposit the same density. |
+| Linearity | Depositing two groups of particles together gives the sum of their separate deposits: each particle contributes independently. |
+| Shift by one cell | Moving every particle by $\Delta x$ (and folding it back across the seam) moves the density by one node, unchanged. Positions and weights are exact in binary, so the comparison is exact. |
+| Transpose of the deposit | $\sum_p q_p w_p\,E(x_p) = \sum_i \rho_i E_i$: interpolation uses the same weights as the deposit, so a particle exerts no force on itself and momentum is exchanged consistently between particles and fields. |
+| Temperature | Two particles on a node with velocities $\vec u \pm v\,\hat x$ give bulk velocity $\vec u$ and $T = m v^2/3$; with $v = 0$ (a cold drifting beam) $T = 0$ however large $\vec u$: the bulk flow is not heat. Round-off relative to $m(\lvert\vec u\rvert^2 + v^2)$, since $T$ is a difference. |
 
 ## Initial load (`test_loader.cpp`)
 
@@ -93,6 +99,7 @@ The measured errors divided by these estimates are 0.987, 0.997, 0.999, 1.000 fo
 | Second-order convergence, 16 → 32 cells | Ratio 4, margin $2\cdot4\,(k\Delta x)^2/6 = 0.21$ | 3.94 ($n$), 3.93 ($\vec u$) |
 | Weights follow the mesh, charge conserved | Each weight equals $n(x_p)/\text{ppc}$ within the linear-interpolation error $\Delta x^2\lvert n''\rvert/8$ (×2). The total charge equals the sum of the mesh density to round-off. | |
 | Warm load, 16 cells, 4000 per cell | 2 × smoothing + $5\sigma$: $n$ $2.6\times10^{-2}$, $\vec u$ $3.3\times10^{-2}$, $v_{th}$ $1.9\times10^{-2}$ | $1.3\times10^{-2}$, $9.3\times10^{-3}$, $7.7\times10^{-3}$ |
+| Noise $\propto 1/\sqrt{\text{ppc}}$, 64 cells, ppc = 125, 500, 2000, 8000 | Warm and cold loads share positions and weights, so $\vec u_\text{warm} - \vec u_\text{cold}$ is the thermal noise alone. A least-squares line through $\log(\text{RMS noise})$ vs $\log \text{ppc}$ must have slope $-1/2$. $\log$ RMS of $M$ Gaussian samples has standard deviation $\sigma = 1/\sqrt{2M}$, with $M = 3 n_x/2$ (neighbouring nodes share a cell, so only every other node counts). Slope: $-1/2 \pm 5\sigma/\sqrt{S_{xx}} = \pm 0.12$. Correlation: $r^2 \ge 1 - c\,\sigma^2/(S_{xx}/4)$, with $c = 28.7$ the $\chi^2_2$ value exceeded with the probability of $5\sigma$, so $r < -0.97$. | slope $-0.469$, $r = -0.9998$ |
 
 ## Input parser (`test_input.cpp`)
 
