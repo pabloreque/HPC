@@ -15,12 +15,11 @@ always use the same names.
 #include <vector>
 
 #include "boris_pusher.hpp"
+#include "grid.hpp"
 #include "vector3.hpp"
 
 struct Trajectory {
     std::vector<double> time;
-    // vector<Vector3> is a vector of 3D vectors, representing the
-    // position (or velocity) of the particle at each time step
     std::vector<Vector3> position;
     std::vector<Vector3> velocity;
 };
@@ -41,8 +40,7 @@ simulateBorisPusher(const Particle3D &initialState, const EMFields &fields,
                     double dt, int numSteps,
                     const std::optional<double> &periodicLength = {}) {
     Trajectory trajectory;
-    // We want to reserve space for the number of steps in our
-    // simulation and the initial state, hence numSteps + 1.
+    // One more than numSteps: the initial state is recorded too.
     const std::size_t samples = static_cast<std::size_t>(numSteps) + 1;
     trajectory.time.reserve(samples);
     trajectory.position.reserve(samples);
@@ -52,7 +50,9 @@ simulateBorisPusher(const Particle3D &initialState, const EMFields &fields,
     recordSample(trajectory, 0.0, state);
     for (int step = 1; step <= numSteps; ++step) {
         state = borisStep(state, fields, dt);
-        applyPeriodicX(state, periodicLength);
+        if (periodicLength) {
+            state.position.x = wrapPosition(state.position.x, *periodicLength);
+        }
         recordSample(trajectory, step * dt, state);
     }
     return trajectory;

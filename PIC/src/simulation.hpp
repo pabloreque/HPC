@@ -13,6 +13,7 @@ Simulation runs shared by the C++ driver (main.cpp) and the Python module
 #include <algorithm>
 #include <cmath>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -94,19 +95,6 @@ inline double currentTime(const HybridRun &run) {
     return run.step * run.input.dt;
 }
 
-// Advances 'run' by 'steps' hybrid steps, taking a snapshot every
-// output_every steps counted from t = 0.
-inline void advanceHybridRun(HybridRun &run, int steps) {
-    const int outputEvery = run.input.hybrid->outputEvery;
-    for (int k = 0; k < steps; ++k) {
-        hybridStep(run.state, run.params);
-        ++run.step;
-        if (run.step % outputEvery == 0) {
-            run.history.push_back(takeSnapshot(run.state, currentTime(run)));
-        }
-    }
-}
-
 // Magnetic energy sum(B^2/2) dx over the grid.
 inline double magneticEnergy(const HybridState &state) {
     double sum = 0.0;
@@ -143,6 +131,40 @@ inline Energies energies(const HybridState &state) {
     const double magnetic = magneticEnergy(state);
     const double kinetic = kineticEnergy(state);
     return Energies{magnetic, kinetic, magnetic + kinetic};
+}
+
+// Throws runtime_error if the energy of 'run' is not a finite number: the
+// run blew up. Collective: every process gets the same energy, so all of
+// them throw together.
+inline void requireFiniteEnergy(const HybridRun &run) {
+    if (std::isfinite(energies(run.state).total)) {
+        return;
+    }
+    std::ostringstream message;
+    message << "simulation blew up: the energy is not finite at step "
+            << run.step << " (t=" << currentTime(run) << "); try a smaller dt";
+    throw std::runtime_error(message.str());
+}
+
+// Checks the energy of 'run', then adds a snapshot to its history.
+inline void recordSnapshot(HybridRun &run) {
+    requireFiniteEnergy(run);
+    run.history.push_back(takeSnapshot(run.state, currentTime(run)));
+}
+
+// Advances 'run' by 'steps' hybrid steps, taking a snapshot every
+// output_every steps counted from t = 0. Throws runtime_error if the run
+// blows up (checked at every snapshot and after the last step).
+inline void advanceHybridRun(HybridRun &run, int steps) {
+    const int outputEvery = run.input.hybrid->outputEvery;
+    for (int k = 0; k < steps; ++k) {
+        hybridStep(run.state, run.params);
+        ++run.step;
+        if (run.step % outputEvery == 0) {
+            recordSnapshot(run);
+        }
+    }
+    requireFiniteEnergy(run);
 }
 
 // Largest |dBx/dx|: the discrete div B of the 1D Yee mesh.

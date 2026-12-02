@@ -207,6 +207,46 @@ def test_unstable_settings_warn():
     assert sim.timestep_limit < 1.0
 
 
+def test_infinite_length_raises():
+    with pytest.raises(ValueError, match="finite length"):
+        pic.HybridSimulation(**(VALID_HYBRID | {"length": float("inf")}))
+
+
+def blow_up_input(tmp_path, output_every):
+    """Short wave input whose dt is 100 times above the stability limit."""
+    path = shortened_input(tmp_path, "alfven_L.txt")
+    lines = path.read_text().splitlines()
+    lines = ["dt=0.5" if line.startswith("dt=") else line for line in lines]
+    lines = [
+        f"output_every={output_every}" if line.startswith("output_every=") else line
+        for line in lines
+    ]
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+# The second value takes no snapshot: only the check after the last step sees it.
+@pytest.mark.parametrize("output_every", [30, 2 * SHORT_STEPS])
+@pytest.mark.filterwarnings("ignore:dt=:RuntimeWarning")
+def test_blow_up_raises(tmp_path, output_every):
+    sim = pic.HybridSimulation.from_file(blow_up_input(tmp_path, output_every))
+    with pytest.raises(RuntimeError, match="blew up"):
+        sim.run()
+    assert all(np.isfinite(values).all() for values in sim.history().values())
+
+
+def test_blow_up_fails_the_driver_without_output(tmp_path, driver):
+    output = tmp_path / "driver.h5"
+    result = subprocess.run(
+        [driver, blow_up_input(tmp_path, 30), output, "/run"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    assert "error: simulation blew up" in result.stderr
+    assert not output.exists()
+
+
 def test_wrong_mode_file_raises():
     with pytest.raises(ValueError, match="use run_test_particles"):
         pic.HybridSimulation.from_file(EXAMPLES_DIR / "cyclotron.txt")

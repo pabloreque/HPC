@@ -2,6 +2,12 @@
 
 Sessions 2 and 3 are described in the [README](README.md) (tags `session-2` and `session-3-unstable`). Later work:
 
+## December 2 2026: Review, part 1 (vectors, grid, pusher, trajectories)
+
+- **Blow-ups are reported**. A hybrid run whose energy is not finite now stops with an error, checked at every snapshot and after the last step. The driver exits with code 1 and writes nothing; Python raises `RuntimeError`. Before, the run ended normally with NaN in its output. `wrapPosition` no longer turns NaN into `x = 0`.
+- **Infinite box rejected**. `makeGrid` requires a finite length.
+- **Simplification**. `wrapPeriodicX` and `applyPeriodicX` are removed; their callers use `wrapPosition`. Valid runs give the same results bit for bit.
+
 ## December 2 2026: MPI particle decomposition and scaling study
 
 - **MPI** (`src/distribution.hpp`). With `mpirun -np P`, the driver splits the particles among P processes; the moments, ion temperature and kinetic energy are summed with `MPI_Allreduce`, and every process solves the fields on the full grid (see [Parallelism](README.md#parallelism) for why). Rank 0 prints and writes. The driver prints the wall-clock time of the time loop. Option `PIC_USE_MPI` (default `ON`); the Python module stays single-process. `depositMoments` and `depositTemperature` are split into local deposit, sum over processes and final division, so the tests can compare the distributed and the serial results.

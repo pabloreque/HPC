@@ -60,6 +60,7 @@ A property of the Boris step used below: the update $\vec v^{n+1} - \vec v^n = \
 | Test | Physics | Tolerance |
 |---|---|---|
 | `wrapIndex`, `wrapPosition` | Any index or position maps into the box, including negative values and values several boxes away, and $-10^{-18}$ must not round to $L$. | Round-off of one subtraction, $\varepsilon\lvert x\rvert$ |
+| Values that are not finite | `wrapPosition` turns NaN and infinite positions into NaN, not into 0, so a run that blew up stays visible. `linearWeights` still returns valid nodes for NaN and huge positions. `makeGrid` rejects a length that is not finite and positive. | None (exact) |
 | Folded trajectory | Periodic boundaries must not change the physics: the periodic orbit equals the unbounded one folded into $[0, L)$. The E×B drift scenario crosses the box at least 3 times. | Round-off: the two runs differ only by the wraps, $100\,N_\text{steps}\,\varepsilon\,\lvert x\rvert_{\max}$ |
 
 ## Shape function (`test_shape.cpp`)
@@ -110,7 +111,7 @@ These tests do not check physics. They check that a malformed input fails loudly
 
 ## Python bindings (`python/test_bindings.py`)
 
-A pytest suite, run by `ctest` as `python_bindings`. It does not check physics. It checks that the Python module runs exactly what the C++ driver runs. With the same input and seed, the arrays of `HybridSimulation.history()` and `run_test_particles()` and the file written by `save()` must be bit-identical to the driver's HDF5 output, datasets and attributes alike. NumPy profiles must load exactly like the same values in a profile file. Bad keyword arguments must raise `ValueError`, or `TypeError` for an unknown name. An unstable `dt` must raise a `RuntimeWarning`. The only tolerance, in `wave_frequency`, is round-off ($4\varepsilon$): C++ and NumPy evaluate the same formula.
+A pytest suite, run by `ctest` as `python_bindings`. It does not check physics. It checks that the Python module runs exactly what the C++ driver runs. With the same input and seed, the arrays of `HybridSimulation.history()` and `run_test_particles()` and the file written by `save()` must be bit-identical to the driver's HDF5 output, datasets and attributes alike. NumPy profiles must load exactly like the same values in a profile file. Bad keyword arguments must raise `ValueError`, or `TypeError` for an unknown name. An unstable `dt` must raise a `RuntimeWarning`. A run that blows up must raise a `RuntimeError` in Python, and make the driver exit with code 1 without writing a file. The only tolerance, in `wave_frequency`, is round-off ($4\varepsilon$): C++ and NumPy evaluate the same formula.
 
 `python/test_analysis.py` checks the notebook helpers. `mode_frequency` must recover the frequency of a synthetic pure wave $e^{i(kx - \omega t)}$ to the round-off of a least-squares fit ($10^{-12}$ relative). The HDF5 loaders must return datasets and settings without subgroups, and particles in numeric order (`particle_10` after `particle_2`). `plot_wave_branches` must draw both labelled branches.
 

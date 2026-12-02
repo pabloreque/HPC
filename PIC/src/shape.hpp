@@ -43,6 +43,17 @@ struct LinearWeights {
     double rightWeight;
 };
 
+// Largest cell number converted to int, so that its right neighbour also
+// fits in an int.
+constexpr double kMaxCellNumber = 1e9;
+
+// Converts a cell number to int. C++ leaves the conversion of NaN or huge
+// values undefined, so a run that blew up gets node 0 (a NaN position still
+// gives NaN weights).
+inline int cellIndex(double cell) {
+    return std::fabs(cell) < kMaxCellNumber ? static_cast<int>(cell) : 0;
+}
+
 // Linear weights of position x on nodes of the given centering.
 inline LinearWeights linearWeights(double x, Centering centering,
                                    const Grid1D &grid) {
@@ -51,7 +62,7 @@ inline LinearWeights linearWeights(double x, Centering centering,
     const double fractionalIndex = x / grid.dx - centeringOffset(centering);
     const double cell = std::floor(fractionalIndex);
     const double fraction = fractionalIndex - cell;
-    const int i = static_cast<int>(cell);
+    const int i = cellIndex(cell);
     return LinearWeights{wrapIndex(i, grid.nx), wrapIndex(i + 1, grid.nx),
                          1.0 - fraction, fraction};
 }

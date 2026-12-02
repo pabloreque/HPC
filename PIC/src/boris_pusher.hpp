@@ -1,7 +1,7 @@
 /*
 Pablo Requeijo, September 24 2026 (Session 2); October 1 2026 (Session 3).
 HPC coursework: Boris pusher.
-Boris pusher step and periodic wrap of particle positions.
+Boris pusher step.
 
 Time-centered integration of dv/dt = (q/m)(E + v x B), dx/dt = v,
 one step (r^n, v^n) -> (r^(n+1), v^(n+1)):
@@ -29,14 +29,11 @@ scalar x for the 1D3V hybrid PIC, whose fields depend on x only (y and z
 never feed back into the physics, so they are not computed), and a full
 Vector3 for test particles in uniform fields, whose 3D orbits are saved.
 
-Rotation never changes a vector's length, so |v| is preserved exactly
-(to floating-point precision) for any dt.
+The magnetic rotation (steps 3-6) never changes a vector's length, so it
+preserves |v| to round-off for any dt. Only the electric kicks change |v|.
 */
 #pragma once
 
-#include <optional> // std::optional: periodic box length, or none (unbounded)
-
-#include "grid.hpp"
 #include "vector3.hpp"
 
 struct Species {
@@ -117,24 +114,4 @@ inline Particle<Position> borisStep(const Particle<Position> &state,
                                     const EMFields &fields, double dt) {
     const auto uniformSampler = [&fields](const Position &) { return fields; };
     return borisStep(state, uniformSampler, dt);
-}
-
-// Wraps a 1D position into [0, length).
-inline void wrapPeriodicX(double &x, double length) {
-    x = wrapPosition(x, length);
-}
-
-// Wraps the x component of a 3D position into [0, length).
-inline void wrapPeriodicX(Vector3 &position, double length) {
-    position.x = wrapPosition(position.x, length);
-}
-
-// Wraps x into [0, periodicLength) if a periodic box is set; no-op
-// otherwise (unbounded motion).
-template <class Position>
-inline void applyPeriodicX(Particle<Position> &state,
-                           const std::optional<double> &periodicLength) {
-    if (periodicLength) {
-        wrapPeriodicX(state.position, *periodicLength);
-    }
 }

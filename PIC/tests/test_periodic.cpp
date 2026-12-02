@@ -8,10 +8,13 @@ Catch2 tests of the periodic boundaries (src/grid.hpp, pusher).
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
+#include <limits>
+#include <stdexcept>
 
 #include "boris_pusher.hpp"
 #include "grid.hpp"
 #include "scenarios.hpp"
+#include "shape.hpp"
 #include "tolerances.hpp"
 #include "trajectory.hpp"
 
@@ -57,6 +60,36 @@ TEST_CASE("wrapPosition maps any position into the box 0 <= x < L",
     const double tiny = wrapPosition(-1e-18, L);
     REQUIRE(tiny >= 0.0);
     REQUIRE(tiny < L);
+}
+
+TEST_CASE("wrapPosition does not hide a position that is not finite",
+          "[periodic]") {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double infinity = std::numeric_limits<double>::infinity();
+    for (double x : {nan, infinity, -infinity}) {
+        REQUIRE(std::isnan(wrapPosition(x, kPeriodicLength)));
+    }
+}
+
+TEST_CASE("makeGrid rejects a length that is not finite and positive",
+          "[periodic]") {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double infinity = std::numeric_limits<double>::infinity();
+    for (double length : {nan, infinity, -infinity, 0.0, -1.0}) {
+        REQUIRE_THROWS_AS(makeGrid(8, length), std::invalid_argument);
+    }
+}
+
+TEST_CASE("Linear weights stay on the grid for NaN and huge positions",
+          "[periodic]") {
+    const Grid1D grid = makeGrid(8, kPeriodicLength);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (double x : {nan, 1e300, -1e300}) {
+        const LinearWeights w = linearWeights(x, Centering::Primal, grid);
+        REQUIRE(w.leftNode == 0);
+        REQUIRE(w.rightNode == 1);
+    }
+    REQUIRE(std::isnan(linearWeights(nan, Centering::Primal, grid).leftWeight));
 }
 
 TEST_CASE("A periodic trajectory is the unbounded one folded into the box",

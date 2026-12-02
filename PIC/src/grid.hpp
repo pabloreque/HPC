@@ -42,13 +42,14 @@ inline int wrapIndex(int i, int count) {
     return remainder < 0 ? remainder + count : remainder;
 }
 
-// Maps any position onto the periodic interval [0, length).
+// Maps any finite position onto the periodic interval [0, length). A
+// position that is not finite gives NaN, so a run that blew up stays visible.
 inline double wrapPosition(double x, double length) {
     const double wrapped = x - length * std::floor(x / length);
     // A tiny negative x (e.g. -1e-17) rounds to exactly 'length' after the
     // shift, outside [0, length) (cell index nx); it is the same point as 0
     // on the periodic circle.
-    return wrapped < length ? wrapped : 0.0;
+    return wrapped >= length ? 0.0 : wrapped;
 }
 
 enum class Centering { Primal, Dual };
@@ -83,8 +84,9 @@ struct Grid1D {
 
 // Builds a periodic grid of nx cells covering [0, length).
 inline Grid1D makeGrid(int nx, double length) {
-    if (nx <= 0 || length <= 0.0) {
-        throw std::invalid_argument("grid needs nx > 0 and length > 0");
+    if (nx <= 0 || !std::isfinite(length) || length <= 0.0) {
+        throw std::invalid_argument(
+            "grid needs nx > 0 and a finite length > 0");
     }
     return Grid1D{nx, length, length / nx};
 }

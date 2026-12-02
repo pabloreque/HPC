@@ -227,6 +227,9 @@ int main(int argc, char *argv[]) {
         reportError("HDF5 error while writing '" + config.outputPath +
                     config.groupName + "'");
         return 1;
+    } catch (const std::exception &error) {
+        reportError(std::string("error: ") + error.what());
+        return 1;
     }
     return 0;
 }

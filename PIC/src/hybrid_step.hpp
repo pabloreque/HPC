@@ -92,7 +92,7 @@ constexpr int kPushChunkParticles = 256;
 inline Particle1D pushParticle(const Particle1D &particle,
                                const GridFieldSampler &sampler, double dt) {
     Particle1D next = borisStep(particle, sampler, dt);
-    wrapPeriodicX(next.position, sampler.grid.length);
+    next.position = wrapPosition(next.position, sampler.grid.length);
     return next;
 }
 
