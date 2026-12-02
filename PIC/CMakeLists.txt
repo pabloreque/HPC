@@ -23,6 +23,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Catch2)
 
 add_executable(pic_prequeijo_test tests/test_boris_pusher.cpp
+                                  tests/test_distribution.cpp
                                   tests/test_input.cpp
                                   tests/test_periodic.cpp
                                   tests/test_shape.cpp
@@ -56,6 +57,38 @@ endfunction()
 
 pic_link_openmp(pic_prequeijo)
 pic_link_openmp(pic_prequeijo_test)
+
+# MPI particle decomposition (src/distribution.hpp) in the driver only: the
+# Python module and the serial Catch2 suite always run as one process.
+option(PIC_USE_MPI "Split the driver's particles among MPI processes" ON)
+if(PIC_USE_MPI)
+    find_package(MPI COMPONENTS CXX)
+    if(NOT MPI_CXX_FOUND)
+        message(WARNING "MPI not found: the driver runs as one process")
+    endif()
+endif()
+
+if(PIC_USE_MPI AND MPI_CXX_FOUND)
+    target_link_libraries(pic_prequeijo PRIVATE MPI::MPI_CXX)
+    target_compile_definitions(pic_prequeijo PRIVATE PIC_USE_MPI)
+
+    # Checks of the distributed deposit and sums, run on several processes
+    # (an uneven number, so the particles do not split evenly).
+    set(PIC_MPI_TEST_PROCESSES 3 CACHE STRING "Processes of the MPI tests")
+    add_executable(pic_prequeijo_mpi_test tests/test_mpi.cpp)
+    target_include_directories(pic_prequeijo_mpi_test PRIVATE src tests)
+    target_link_libraries(pic_prequeijo_mpi_test
+                          PRIVATE Catch2::Catch2 MPI::MPI_CXX)
+    target_compile_definitions(pic_prequeijo_mpi_test PRIVATE PIC_USE_MPI)
+    add_test(NAME mpi_distribution
+             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG}
+                     ${PIC_MPI_TEST_PROCESSES} ${MPIEXEC_PREFLAGS}
+                     $<TARGET_FILE:pic_prequeijo_mpi_test>
+                     ${MPIEXEC_POSTFLAGS})
+    # A failed check on one process can leave the others waiting in a
+    # collective call: stop the test instead of hanging.
+    set_tests_properties(mpi_distribution PROPERTIES TIMEOUT 120)
+endif()
 
 # Python module pic_prequeijo (pybind11), built next to the executables.
 # Needs the Python headers; configure with the project venv active (or

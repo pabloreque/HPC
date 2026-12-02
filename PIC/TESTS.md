@@ -1,6 +1,6 @@
 # Tests
 
-The Catch2 suite (`tests/`, 47 test cases) checks the code against physics with a known answer: closed-form orbits, conservation laws, analytic dispersion relations, convergence orders and stability boundaries. Below is the physical motivation of each test and where each of its tolerances comes from.
+The Catch2 suite (`tests/`, 49 test cases, plus 4 in `test_mpi.cpp` run on several MPI processes) checks the code against physics with a known answer: closed-form orbits, conservation laws, analytic dispersion relations, convergence orders and stability boundaries. Below is the physical motivation of each test and where each of its tolerances comes from.
 
 Run them from `PIC/build`:
 
@@ -154,10 +154,34 @@ The frequency tolerance is $2\,[(\omega\Delta t)^2/12 + 2\delta/(2\pi N)]$. The 
 
 ## OpenMP particle push (`test_hybrid_step.cpp`, tag `[openmp]`)
 
-With OpenMP, `pushAll` splits the particles among threads (README, [Parallelism](README.md#parallelism-openmp)). Each particle only reads $\vec E$ and $\vec B$ and writes its own slot of the output, so the threaded push performs exactly the operations of the serial one, in the same order. The result must therefore be identical bit for bit, with no tolerance.
+With OpenMP, `pushAll` splits the particles among threads (README, [Parallelism](README.md#parallelism)). Each particle only reads $\vec E$ and $\vec B$ and writes its own slot of the output, so the threaded push performs exactly the operations of the serial one, in the same order. The result must therefore be identical bit for bit, with no tolerance.
 
 | Test | Physics | Tolerance |
 |---|---|---|
 | Threaded push = serial push | R eigenmode on 1024 cells (4096 particles, above the serial threshold of 2048): `pushAll` against a serial loop of `pushParticle`, compared on position and all three velocity components. | Exact (0 mismatching particles) |
 
 Mutation check: sharing one temporary particle between the threads (a race condition) makes the test fail with 15 to 97 corrupted particles, a different number on every run.
+
+## MPI particle decomposition (`test_distribution.cpp`, `test_mpi.cpp`)
+
+With MPI each process owns a share of the particles and the moments are summed over the processes (README, [Parallelism](README.md#parallelism)).
+
+`test_distribution.cpp` is part of the serial suite and needs no MPI:
+
+| Test | Check | Tolerance |
+|---|---|---|
+| Particle ranges | For 0, 1, 7, 12 800 and 12 801 particles on 1, 2, 3 and 16 processes, the ranges of the ranks follow each other without gap or overlap, cover every particle, and differ in size by at most one. | Exact (integers) |
+| Single process | Without MPI there is one process, rank 0, owning every particle, and a sum over processes returns its argument. | Exact |
+
+`test_mpi.cpp` runs on several processes: `ctest` launches it with `mpirun -np 3` (`PIC_MPI_TEST_PROCESSES`), an odd count so that the 6464 particles (warm plasma with a wave, 64 cells, 101 per cell) do not split evenly. Each process compares the distributed result with the one it computes alone from all the particles. Both perform the same operations per particle; only the order of the additions differs (each process sums its share, then the shares are added). A sum of $K$ terms in any order is within $(K-1)\,\varepsilon\sum\lvert t\rvert$ of the exact sum, so two orders differ by at most $2K\varepsilon\sum\lvert t\rvert$, with $K = 2\,\text{ppc} = 202$ terms per node (the particles of its two neighbouring cells).
+
+| Test | Physics | Tolerance | Measured (2 to 7 processes) |
+|---|---|---|---|
+| Ownership | The local counts add up to the number of particles, and each is $\lfloor N/P\rfloor$ or one more. | Exact | |
+| Moments | Density: positive terms, so $\sum\lvert t\rvert = n$: $2K\varepsilon\,n$. Velocity $u = F/n$: $F$ and $n$ each move $u$ by up to $2K\varepsilon\,v_{max}$, plus the division: $(4K + 1)\,\varepsilon\,v_{max}$. | $9\times10^{-14}$ relative on $n$ | $n$: 1–2 $\varepsilon$ relative; $u$: $7\times10^{-17}$ |
+| Temperature | $T = (E - \lvert P\rvert^2/M)/(3N)$ is a difference, so its error scales with the energy sums, not with $T$: $E$, $\lvert P\rvert^2/M$ and $N$ together give at most $10K\varepsilon\,m v_{max}^2$. | $10K\varepsilon\,m v_{max}^2$ | $\le 3\times10^{-16}$ |
+| Kinetic energy | Positive terms, one per particle: $2N\varepsilon\,W_K$. | $2N\varepsilon$ relative | |
+
+Mutation check: removing the sum over processes of the moments, of the temperature sums or of the kinetic energy, or giving every rank one extra particle (overlapping shares), makes at least one test fail.
+
+Every process takes part in each collective call before any check, and the checks are `CHECK`s, which do not stop a test case: a failure on one process therefore cannot leave the others waiting in a collective call. `ctest` also stops the test after 120 s.

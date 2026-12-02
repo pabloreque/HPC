@@ -35,7 +35,9 @@ second-order accuracy of the scheme.
 #include "shape.hpp"
 
 // Everything that evolves in time, at one time level: the fields, the
-// particles and their moments on the grid.
+// particles and their moments on the grid. With MPI, 'particles' is this
+// process's share, while the fields and moments are the global ones,
+// identical on every process.
 struct HybridState {
     Grid1D grid;
     VecField E;

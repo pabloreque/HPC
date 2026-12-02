@@ -22,6 +22,7 @@ u = (sum q w v S) / (sum q w S).
 #include <vector>
 
 #include "boris_pusher.hpp"
+#include "distribution.hpp"
 #include "grid.hpp"
 #include "vector3.hpp"
 
@@ -104,14 +105,27 @@ inline void fluxToVelocity(Moments &moments) {
     }
 }
 
-// Computes density and bulk velocity on primal nodes from all particles.
-inline Moments depositMoments(const std::vector<Particle1D> &particles,
-                              const Grid1D &grid) {
+// Deposits the charge density and the charge flux n*u of 'particles'
+// on primal nodes, without dividing by n (the flux still adds up across
+// processes, the velocity does not).
+inline Moments depositChargeAndFlux(const std::vector<Particle1D> &particles,
+                                    const Grid1D &grid) {
     Moments moments{makeField(Centering::Primal, grid),
                     makePrimalVecField(grid)};
     for (const Particle1D &p : particles) {
         depositParticle(moments, p, grid);
     }
+    return moments;
+}
+
+// Computes density and bulk velocity on primal nodes from the particles
+// of every process: each deposits its own, the sums are added over the
+// processes, then the flux is turned into a velocity. Collective.
+inline Moments depositMoments(const std::vector<Particle1D> &particles,
+                              const Grid1D &grid) {
+    Moments moments = depositChargeAndFlux(particles, grid);
+    sumFieldsOverProcesses({&moments.density, &moments.velocity.x,
+                            &moments.velocity.y, &moments.velocity.z});
     fluxToVelocity(moments);
     return moments;
 }
@@ -154,23 +168,40 @@ inline double nodeTemperature(const SecondMomentSums &sums, std::size_t i) {
     return thermalEnergy / (3.0 * safeDensity(sums.number.values[i]));
 }
 
-// Isotropic ion temperature T = <m |v - u|^2> / 3 on the primal nodes,
-// with u the mass-weighted bulk velocity. A Maxwellian of per-component
-// std dev vth gives T = m vth^2. Diagnostic only: Ohm's law does not need
-// it, so it is computed at output times, not every step.
-inline Field depositTemperature(const std::vector<Particle1D> &particles,
-                                const Grid1D &grid) {
+// Deposits the second-moment sums of 'particles' on primal nodes.
+inline SecondMomentSums
+depositSecondMomentSums(const std::vector<Particle1D> &particles,
+                        const Grid1D &grid) {
     SecondMomentSums sums{
         makeField(Centering::Primal, grid), makeField(Centering::Primal, grid),
         makePrimalVecField(grid), makeField(Centering::Primal, grid)};
     for (const Particle1D &p : particles) {
         depositSecondMoment(sums, p, grid);
     }
+    return sums;
+}
+
+// Ion temperature on the primal nodes from the second-moment sums.
+inline Field temperatureFromSums(const SecondMomentSums &sums,
+                                 const Grid1D &grid) {
     Field temperature = makeField(Centering::Primal, grid);
     for (std::size_t i = 0; i < temperature.values.size(); ++i) {
         temperature.values[i] = nodeTemperature(sums, i);
     }
     return temperature;
+}
+
+// Isotropic ion temperature T = <m |v - u|^2> / 3 on the primal nodes,
+// with u the mass-weighted bulk velocity. A Maxwellian of per-component
+// std dev vth gives T = m vth^2. Diagnostic only: Ohm's law does not need
+// it, so it is computed at output times, not every step. Collective: the
+// sums are added over the processes before T is formed.
+inline Field depositTemperature(const std::vector<Particle1D> &particles,
+                                const Grid1D &grid) {
+    SecondMomentSums sums = depositSecondMomentSums(particles, grid);
+    sumFieldsOverProcesses({&sums.number, &sums.mass, &sums.momentum.x,
+                            &sums.momentum.y, &sums.momentum.z, &sums.energy});
+    return temperatureFromSums(sums, grid);
 }
 
 // Mean of f (1 - f) over the fractional positions f = (q + 1/2)/ppc,

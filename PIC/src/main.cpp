@@ -11,6 +11,11 @@ and runs one of two modes (see input_file.hpp):
   field snapshots (t, x_primal, x_dual, Ex..Ez, Bx..Bz, n, ux..uz, Ti).
 Results go to an HDF5 file under the requested group.
 
+With MPI (mpirun -np P), hybrid runs split the particles among the P
+processes (distribution.hpp); rank 0 prints and writes the file. The
+time loop's wall-clock time is printed, for the scaling tests. Test-
+particle runs are not split: rank 0 runs them alone.
+
 Usage:
   pic_prequeijo <input.txt> [output.h5] [group]
   pic_prequeijo <input.txt> [output.h5] --group <group>
@@ -29,6 +34,7 @@ its own group (full list in README.md), e.g.:
 
 #include <H5Cpp.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -39,6 +45,7 @@ its own group (full list in README.md), e.g.:
 
 #include "boris_pusher.hpp"
 #include "cli.hpp"
+#include "distribution.hpp"
 #include "hdf5_writer.hpp"
 #include "hybrid_step.hpp"
 #include "input_file.hpp"
@@ -79,10 +86,21 @@ void writeParticle(H5::Group &group, const Trajectory &trajectory,
     writeSpeciesAttributes(target, species);
 }
 
-// Runs every particle in input, writing each trajectory under 'group'
-// (flat for a single particle, particle_N subgroups otherwise).
-void runTestParticles(const Input &input, H5::Group &group,
-                      const RunConfig &config) {
+// Opens (or creates) the output file of 'config', replaces its group and
+// stores the run settings in it as attributes.
+H5::Group openRunGroup(H5::H5File &file, const Input &input,
+                       const RunConfig &config) {
+    file = openOutputFile(config.outputPath);
+    H5::Group group = recreateGroup(file, config.groupName);
+    writeRunAttributes(group, input);
+    return group;
+}
+
+// Runs every particle in input, writing each trajectory to the output
+// group (flat for a single particle, particle_N subgroups otherwise).
+void runTestParticles(const Input &input, const RunConfig &config) {
+    H5::H5File file;
+    H5::Group group = openRunGroup(file, input, config);
     const std::vector<Trajectory> trajectories = simulateTestParticles(input);
     const std::size_t count = trajectories.size();
     for (std::size_t p = 0; p < count; ++p) {
@@ -97,9 +115,13 @@ void runTestParticles(const Input &input, H5::Group &group,
 }
 
 // Prints magnetic, kinetic and total energy (see Energies) plus
-// max |div B| of a state.
+// max |div B| of a state. Collective (the kinetic energy is summed over
+// the processes); rank 0 prints.
 void printEnergies(const char *label, const HybridState &state) {
     const Energies w = energies(state);
+    if (!isRootProcess()) {
+        return;
+    }
     std::printf("  %s: W_B=%.10f W_K=%.10f W=%.10f max|divB|=%.2e\n", label,
                 w.magnetic, w.kinetic, w.total, maxDivergenceB(state));
 }
@@ -112,17 +134,33 @@ void printStabilityWarnings(const HybridRun &run) {
     }
 }
 
-// Runs the self-consistent hybrid PIC simulation and writes the field
-// history under 'group'.
-void runHybrid(const Input &input, H5::Group &group, const RunConfig &config) {
-    HybridRun run = startHybridRun(input);
+// Prints the grid size, the particle count over all processes and the
+// step count of a hybrid run. Collective; rank 0 prints.
+void printHybridHeader(const HybridRun &run) {
+    const long particles = totalParticleCount(run.state);
+    if (!isRootProcess()) {
+        return;
+    }
     printStabilityWarnings(run);
     std::cout << "hybrid: nx=" << run.state.grid.nx
-              << " particles=" << run.state.particles.size()
-              << " steps=" << input.numSteps << "\n";
-    printEnergies("initial", run.state);
-    advanceHybridRun(run, input.numSteps);
-    printEnergies("final  ", run.state);
+              << " particles=" << particles << " steps=" << run.input.numSteps
+              << " processes=" << processCount() << "\n";
+}
+
+// Advances 'run' by 'steps' steps and returns the wall-clock time taken,
+// in seconds.
+double timedAdvance(HybridRun &run, int steps) {
+    const auto start = std::chrono::steady_clock::now();
+    advanceHybridRun(run, steps);
+    const std::chrono::duration<double> elapsed =
+        std::chrono::steady_clock::now() - start;
+    return elapsed.count();
+}
+
+// Writes the field history of a finished hybrid run to the output group.
+void writeHybridOutput(const HybridRun &run, const RunConfig &config) {
+    H5::H5File file;
+    H5::Group group = openRunGroup(file, run.input, config);
     writeFieldHistory(group, run.history, run.state.grid);
     std::cout << "Wrote " << run.history.size() << " snapshot"
               << (run.history.size() == 1 ? "" : "s") << " from '"
@@ -130,28 +168,48 @@ void runHybrid(const Input &input, H5::Group &group, const RunConfig &config) {
               << config.groupName << "'\n";
 }
 
-// Opens (or creates) the output file, replaces the target group and runs
-// the mode selected by the input file.
+// Runs the self-consistent hybrid PIC simulation on every process; rank 0
+// prints the loop time and writes the field history.
+void runHybrid(const Input &input, const RunConfig &config) {
+    HybridRun run = startHybridRun(input);
+    printHybridHeader(run);
+    printEnergies("initial", run.state);
+    const double loopSeconds = timedAdvance(run, input.numSteps);
+    printEnergies("final  ", run.state);
+    if (isRootProcess()) {
+        std::printf("  time loop: %.6f s\n", loopSeconds);
+        writeHybridOutput(run, config);
+    }
+}
+
+// Runs the mode selected by the input file: hybrid runs on every process,
+// test-particle runs on rank 0 only.
 void runSimulation(const Input &input, const RunConfig &config) {
     H5::Exception::dontPrint();
-    H5::H5File file = openOutputFile(config.outputPath);
-    H5::Group group = recreateGroup(file, config.groupName);
-    writeRunAttributes(group, input);
     if (input.hybrid) {
-        runHybrid(input, group, config);
-    } else {
-        runTestParticles(input, group, config);
+        runHybrid(input, config);
+    } else if (isRootProcess()) {
+        runTestParticles(input, config);
+    }
+}
+
+// Prints an error message on stderr, from rank 0 only: every process
+// parses the same input, so they would all print the same message.
+void reportError(const std::string &message) {
+    if (isRootProcess()) {
+        std::cerr << message << "\n";
     }
 }
 
 // Parses the CLI and input file, runs the simulation, and returns
 // 1 with a message on stderr if any of these steps fails.
 int main(int argc, char *argv[]) {
+    const MpiSession mpi(argc, argv);
     RunConfig config;
     try {
         config = parseArgs(argc, argv);
     } catch (const std::exception &error) {
-        std::cerr << error.what() << "\n";
+        reportError(error.what());
         return 1;
     }
 
@@ -159,15 +217,15 @@ int main(int argc, char *argv[]) {
     try {
         input = parseInputFile(config.inputPath);
     } catch (const std::exception &error) {
-        std::cerr << "error: " << error.what() << "\n";
+        reportError(std::string("error: ") + error.what());
         return 1;
     }
 
     try {
         runSimulation(input, config);
     } catch (const H5::Exception &) {
-        std::cerr << "HDF5 error while writing '" << config.outputPath
-                  << config.groupName << "'\n";
+        reportError("HDF5 error while writing '" + config.outputPath +
+                    config.groupName + "'");
         return 1;
     }
     return 0;

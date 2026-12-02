@@ -17,6 +17,7 @@ Simulation runs shared by the C++ driver (main.cpp) and the Python module
 #include <vector>
 
 #include "boris_pusher.hpp"
+#include "distribution.hpp"
 #include "field_solver.hpp"
 #include "grid.hpp"
 #include "hybrid_settings.hpp"
@@ -58,14 +59,21 @@ inline void validateHybridInput(const Input &input) {
     validateHybridSettings(*input.hybrid, input.B);
 }
 
-// Builds the initial hybrid state from the input settings.
+// Builds the initial hybrid state from the input settings. Every process
+// loads all the particles and keeps its share (see localShare).
 inline HybridState initialHybridState(const Input &input) {
     const HybridSettings &settings = *input.hybrid;
     const Grid1D grid = makeGrid(settings.nx, *input.length);
-    return initializeState(grid,
-                           initialMagneticField(input.B, settings.wave, grid),
-                           loadPlasma(settings.population, settings.wave, grid),
-                           settings.electrons);
+    return initializeState(
+        grid, initialMagneticField(input.B, settings.wave, grid),
+        localShare(loadPlasma(settings.population, settings.wave, grid)),
+        settings.electrons);
+}
+
+// Number of macroparticles summed over every process. Collective.
+inline long totalParticleCount(const HybridState &state) {
+    const double local = static_cast<double>(state.particles.size());
+    return static_cast<long>(sumOverProcesses(local));
 }
 
 // Validates 'input', builds its initial state and takes the t = 0
@@ -110,14 +118,15 @@ inline double magneticEnergy(const HybridState &state) {
     return sum * state.grid.dx;
 }
 
-// Ion kinetic energy sum(w m v^2/2) dx over all macroparticles.
+// Ion kinetic energy sum(w m v^2/2) dx over the macroparticles of every
+// process. Collective.
 inline double kineticEnergy(const HybridState &state) {
     double sum = 0.0;
     for (const Particle1D &particle : state.particles) {
         sum += 0.5 * particle.weight * particle.species.mass *
                dot(particle.velocity, particle.velocity);
     }
-    return sum * state.grid.dx;
+    return sumOverProcesses(sum) * state.grid.dx;
 }
 
 // Energy budget of a hybrid state. W = W_B + W_K leaves out the electron

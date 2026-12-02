@@ -32,8 +32,9 @@ jobs:
         working-directory: PIC
     steps:
       - uses: actions/checkout@v7
-      - name: Install HDF5 (C++ bindings)
-        run: sudo apt-get update && sudo apt-get install -y libhdf5-dev
+      # HDF5 C++ bindings, and Open MPI for the particle decomposition.
+      - name: Install HDF5 and Open MPI
+        run: sudo apt-get update && sudo apt-get install -y libhdf5-dev libopenmpi-dev openmpi-bin
       # Python headers for the pybind11 module, and what its pytest suite
       # imports.
       - uses: actions/setup-python@v7
@@ -45,6 +46,7 @@ jobs:
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DPython_EXECUTABLE="$(which python)"
+          -DMPIEXEC_PREFLAGS=--oversubscribe
       - name: Build
         run: cmake --build build -j
       - name: Run the Catch2 and pytest suites
@@ -63,3 +65,8 @@ jobs:
             ./pic_prequeijo "$input" results.h5 "/$name"
             echo "::endgroup::"
           done
+      # The same hybrid run split among MPI processes (more processes than
+      # the runner's cores, hence --oversubscribe).
+      - name: Run a hybrid example on 3 MPI processes
+        working-directory: PIC/build
+        run: mpirun --oversubscribe -np 3 ./pic_prequeijo ../examples/alfven_R.txt results.h5 /alfven_R_mpi

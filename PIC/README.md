@@ -121,7 +121,22 @@ On the mesh the same derivation gives $\omega^2 + (K^2 - \sigma)\,\omega - K^2 =
 
 **Validation.** The Catch2 suite checks each part (periodic folding, shape function, initial load, input, field solver, eigenmodes, hyper-resistivity, ICN order and stability) against an analytic reference; [TESTS.md](TESTS.md) gives the physics and the tolerance of each test. `analysis_session_3.ipynb` shows the same comparisons as plots.
 
-## Parallelism (OpenMP)
+## Parallelism
+
+Two independent layers, each optional at build time:
+
+| | OpenMP (threads) | MPI (processes) |
+|---|---|---|
+| What is split | The particle push, among the threads of one process | The particles, among processes; each pushes and deposits its own |
+| Memory | Shared: threads read the same $\vec E$, $\vec B$ | Distributed: each process has its own copy of the grid |
+| Where | `pushAll` (`src/hybrid_step.hpp`); driver, tests, Python module | `src/distribution.hpp`; the driver only |
+| Results | Bit for bit the serial ones | Equal to round-off (summation order changes) |
+| CMake option | `PIC_USE_OPENMP` (default `ON`) | `PIC_USE_MPI` (default `ON`) |
+| Run | `OMP_NUM_THREADS=4 ./pic_prequeijo ...` | `mpirun -np 4 ./pic_prequeijo ...` |
+
+They can be combined (hybrid MPI + threads), but each process then starts its own threads: with `mpirun -np P`, set `OMP_NUM_THREADS` so that $P \times$ threads does not exceed the cores. The scaling study below uses one thread per process.
+
+### OpenMP: threaded particle push
 
 The particle push is the only threaded part of the code. 
 Measured on `thermal_noise` (12 800 particles, one core), one hybrid step spends ~81 % of its time pushing particles (2 pushes of 456 µs), ~17 % depositing moments (2 × 97 µs) and ~2 % in Ohm's law and Faraday on the 128-node mesh.
@@ -140,9 +155,53 @@ Choose the number of threads with `OMP_NUM_THREADS` (default: all logical cores)
 | `pushAll`, 12 800 particles | 456 µs | 253 µs | 160 µs | 157 µs | 106 µs |
 | Whole `thermal_noise` run | 4.9 s | | 2.4 s | 2.3 s | 2.5 s |
 
-The whole run gains only ~2× (Amdahl's law): the deposit, the field solve and the output stay serial, so even an infinitely fast push could not do better than ~5×. The deposit is the next candidate, but threads would add to the same nodes (a race condition that needs atomics or one private mesh per thread), and the summation order, hence the round-off, would change with the number of threads.
+The whole run gains only ~2× (Amdahl's law): the deposit, the field solve and the output stay serial, so even an infinitely fast push could not do better than ~5×. The deposit is the next candidate (the MPI decomposition below parallelizes it), but threads would add to the same nodes (a race condition that needs atomics or one private mesh per thread), and the summation order, hence the round-off, would change with the number of threads.
 
 Configure with `-DPIC_USE_OPENMP=OFF` for a purely serial build; without an OpenMP compiler the pragmas are ignored and CMake prints a warning.
+
+### MPI: particle decomposition
+
+The particle decomposition splits the **particles** among the processes; every process keeps the **whole grid**. In one ICN correction, each process:
+
+1. pushes its own particles with the full $\vec E$, $\vec B$ (no communication);
+2. deposits them on its own copy of the grid (no race condition: the memory is not shared);
+3. adds its partial moments to everyone else's with one `MPI_Allreduce` of $n$, $n\vec u$ ($4 n_x$ values in a single message: each message has a fixed latency, so one message of $4n_x$ values is cheaper than four of $n_x$);
+4. solves Ohm's law and Faraday's law on the full grid.
+
+So the push and the deposit (98 % of a step) are parallel, and the field solve is not. The ion temperature (at output times) and the kinetic energy are summed over the processes the same way. Rank 0 prints and writes the HDF5 file. Test-particle runs are not split: rank 0 runs them alone.
+
+**Why every process solves the field equations.** The alternative is to solve them on rank 0 only: reduce the moments to rank 0 (`MPI_Reduce`), solve there, and send $\vec E$ and $\vec B$ back to everyone (`MPI_Bcast`). Solving everywhere was chosen instead because:
+
+- *It needs one communication per moment deposit instead of two.* `MPI_Allreduce` gives every process the total moments at once, while the root-only scheme needs a reduce and then a broadcast, and the other processes sit idle waiting for the root's solve in between.
+- *The repeated work costs nothing.* The field solve is ~2 % of a step on 128 nodes (7 µs). Doing it on P processes at once takes the same wall-clock time as doing it on one, so nothing is lost; it is the serial fraction of Amdahl's law either way.
+- *It keeps the code unchanged.* `hybridStep`, `ohm` and `faraday` run exactly as in the serial code: the only change is the sum inside `depositMoments`. There is no special role for rank 0 inside the time loop, so no "only on rank 0" branches in the physics.
+- *Every process holds identical fields.* `MPI_Allreduce` returns bitwise the same sums on every process, and they all apply the same deterministic operations to them, so their $\vec E$, $\vec B$ cannot drift apart.
+
+The trade-off: this only works because the 1D grid is tiny (128 nodes, a few KB). For a large 2D/3D grid, storing and solving the full grid on every process would not fit or would dominate; the grid must then be split as well (domain decomposition), with *ghost nodes* copied from the neighbouring processes for the stencils and the deposits across the boundaries, and particles sent to the neighbour when they cross.
+
+**Initial load and reproducibility.** Every process loads *all* the particles with the same seed and keeps its contiguous share (`localShare`, sizes differing by at most one). The initial state is thus the same whatever the number of processes. The run itself is not bit for bit the same: the moments are summed in a different order (each process sums its share, then the shares are added), which changes the round-off. Measured: the deposit agrees with the serial one to 1–2 machine epsilon; over a full run of the `alfven_R` eigenmode, $\vec B$ and $n$ differ by less than $10^{-14}$ (relative to their maximum), and over `thermal_noise` the difference grows from $10^{-16}$ to ~$10^{-10}$, whose noisy, nonlinear particle dynamics amplifies round-off. Both are far below the physical noise. The `[mpi]` tests check the sums against a single-process deposit ([TESTS.md](TESTS.md)).
+
+```bash
+mpirun -np 4 ./pic_prequeijo ../examples/thermal_noise.txt results.h5 /thermal_noise
+```
+
+`thermal_noise` (12 800 particles, 4000 steps) takes 4.9 s on 1 process and 1.6 s on 4 (2.4 s with 4 OpenMP threads, which leave the deposit serial). Configure with `-DPIC_USE_MPI=OFF` for a driver without MPI.
+
+**Strong and weak scaling.** `python/scaling.py` runs `thermal_noise` (1000 steps) on 1 to 16 processes and writes `build/scaling.json`; `analysis_scaling.ipynb` fits Amdahl's and Gustafson's laws to it:
+
+```bash
+cd build && ../../.venv/bin/python ../python/scaling.py
+```
+
+On the test machine (Intel Core Ultra 7 155H: 6 fast P-cores, 8 E-cores, 2 low-power cores; `mpirun` fills them in that order):
+
+| Processes | 1 | 2 | 4 | 6 | 8 | 12 | 16 |
+|---|---|---|---|---|---|---|---|
+| Strong speedup $T(1)/T(P)$ | 1 | 1.7 | 3.2 | 4.3 | 3.7 | 4.1 | 4.3 |
+| Weak efficiency (100 ppc per process) | 1 | 0.84 | 0.80 | 0.60 | 0.39 | 0.33 | 0.21 |
+
+- Up to 6 processes (all on P-cores) the speedup follows Amdahl's law with an *effective* parallel fraction $f = 0.91$, lower than the 0.98 of the profile: message latency, the lower clock of several busy cores and the shared cache and memory act like extra serial time.
+- Beyond 6 processes the speedup stalls: the particles are split evenly, but processes on the slower cores need longer for the same share, and every `MPI_Allreduce` waits for the slowest one. That is a load imbalance; the remedy would be shares proportional to each core's speed (dynamic load balancing), not more processes.
 
 ## Project layout
 
@@ -165,12 +224,14 @@ PIC/
 │   ├── input_file.hpp          # .txt parsing (test-particle / hybrid mode)
 │   ├── hybrid_settings.hpp     # hybrid-model settings, their keys and validation
 │   ├── cli.hpp                 # argv parsing
+│   ├── distribution.hpp        # MPI particle decomposition: shares, sums over processes
 │   ├── simulation.hpp          # runs shared by the driver and Python: loop, diagnostics
 │   ├── hdf5_writer.hpp         # HDF5 output (datasets + run settings as attributes)
 │   └── main.cpp                # generic driver
 ├── python/
 │   ├── bindings.cpp            # pybind11 module pic_prequeijo
 │   ├── pic_analysis.py         # notebook helpers: style, HDF5 loading, mode frequency
+│   ├── scaling.py              # MPI strong/weak scaling runs -> build/scaling.json
 │   ├── conftest.py             # pytest: imports the module from build/
 │   ├── test_bindings.py        # Python vs driver, bit for bit
 │   └── test_analysis.py        # tests of pic_analysis
@@ -189,6 +250,8 @@ PIC/
 │   ├── scenarios.hpp           # test fixtures + analytic references
 │   ├── tolerances.hpp          # shared error model of the tolerances
 │   ├── test_boris_pusher.cpp   # Catch2 tests of the pusher
+│   ├── test_distribution.cpp   # particle shares among processes (no MPI needed)
+│   ├── test_mpi.cpp            # sums over MPI processes vs one process (mpirun)
 │   ├── test_input.cpp          # Catch2 tests of the .txt input parser
 │   ├── test_periodic.cpp       # periodic wrap and folded trajectories
 │   ├── test_shape.cpp          # deposit / gather
@@ -198,6 +261,7 @@ PIC/
 ├── analysis_session_2.ipynb    # Session 2: trajectories vs analytic references
 ├── analysis_session_3.ipynb    # Session 3: periodic drift, eigenmodes, dispersion
 ├── analysis_python.ipynb       # Python front end: omega(k) scan, convergence, ion phase space
+├── analysis_scaling.ipynb      # MPI strong/weak scaling vs Amdahl and Gustafson
 ├── TESTS.md                    # physics and tolerance of every test
 └── README.md
 ```
@@ -216,7 +280,7 @@ cmake ..
 cmake --build .
 ```
 
-The first configure fetches [Catch2](https://github.com/catchorg/Catch2) v3.5.4 via CMake `FetchContent` (requires internet access).
+The first configure fetches [Catch2](https://github.com/catchorg/Catch2) v3.5.4 via CMake `FetchContent` (requires internet access). OpenMP and MPI are used when found (`libopenmpi-dev` on Debian/Ubuntu); see [Parallelism](#parallelism).
 
 ```bash
 ./pic_prequeijo ../examples/cyclotron.txt results.h5 /cyclotron
@@ -295,7 +359,9 @@ A profile (`density=`, `vth=` as arrays of `nx` values, `bulk_velocity=` as `(nx
 
 `analysis_python.ipynb` drives the simulation from Python instead (no `results.h5` needed). It scans the R and L eigenmodes over $k d_i = 0.25 \dots 3$, compares the measured $\omega(k)$ with the analytic branches, checks that the frequency error converges as $\Delta x^2$, and plots the ions of the `density_sine` ion acoustic wave in phase space against the linear solution. It runs in about 35 s.
 
-The notebooks share `python/pic_analysis.py`: plot style and colors (a fixed, colorblind-checked categorical order; diverging and one-hue colormaps), `load_group`/`load_particles` (datasets and settings of a run), `mode_frequency` and `plot_wave_branches`. All three need the project built with the Python module (`build/` and `python/` are added to `sys.path` by their first cell).
+`analysis_scaling.ipynb` reads `build/scaling.json`, written by `python/scaling.py` (see [Parallelism](#parallelism)), and compares the measured strong and weak scaling of the MPI driver with Amdahl's and Gustafson's laws.
+
+The notebooks share `python/pic_analysis.py`: plot style and colors (a fixed, colorblind-checked categorical order; diverging and one-hue colormaps), `load_group`/`load_particles` (datasets and settings of a run), `mode_frequency` and `plot_wave_branches`. All four need the project built with the Python module (`build/` and `python/` are added to `sys.path` by their first cell).
 
 ```bash
 cd PIC
@@ -324,9 +390,15 @@ Session 3:
 
 Sessions 2 and 3 are described in their own sections above (tags `session-2` and `session-3-unstable`). Later work:
 
+### December 2 2026: MPI particle decomposition and scaling study
+
+- **MPI** (`src/distribution.hpp`). With `mpirun -np P`, the driver splits the particles among P processes; the moments, ion temperature and kinetic energy are summed with `MPI_Allreduce`, and every process solves the fields on the full grid (see [Parallelism](#parallelism) for why). Rank 0 prints and writes. The driver prints the wall-clock time of the time loop. Option `PIC_USE_MPI` (default `ON`); the Python module stays single-process. `depositMoments` and `depositTemperature` are split into local deposit, sum over processes and final division, so the tests can compare the distributed and the serial results.
+- **Scaling study**. `python/scaling.py` measures strong and weak scaling; `analysis_scaling.ipynb` fits Amdahl's and Gustafson's laws.
+- **Tests**. `test_distribution.cpp` (split of the particle indices, serial build) and `test_mpi.cpp` (sums over processes against one process, run by `ctest` with `mpirun -np 3`).
+
 ### December 2 2026: OpenMP particle push
 
-- **Threaded push**. `pushAll` runs on several threads with OpenMP when there are at least 2048 particles; results are unchanged bit for bit. Option `PIC_USE_OPENMP` (default `ON`), linked to the driver, the tests and the Python module. See [Parallelism](#parallelism-openmp) for the profile, the scaling and the limits (Amdahl). New test `[openmp]`.
+- **Threaded push**. `pushAll` runs on several threads with OpenMP when there are at least 2048 particles; results are unchanged bit for bit. Option `PIC_USE_OPENMP` (default `ON`), linked to the driver, the tests and the Python module. See [Parallelism](#parallelism) for the profile, the scaling and the limits (Amdahl). New test `[openmp]`.
 
 ### November 26 2026: Python front end and discrete dispersion
 
