@@ -347,3 +347,61 @@ TEST_CASE("Dual interpolation joins nodes nx-1 and 0 across the seam",
     REQUIRE(interpolate(field, quarterCell, kGrid) ==
             Catch::Approx(2.5).margin(tolerance));
 }
+
+TEST_CASE("Linear weights stay on the grid for NaN and huge positions",
+          "[shape]") {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (double x : {nan, 1e300, -1e300}) {
+        const LinearWeights w = linearWeights(x, Centering::Primal, kGrid);
+        REQUIRE(w.leftNode == 0);
+        REQUIRE(w.rightNode == 1);
+    }
+    REQUIRE(
+        std::isnan(linearWeights(nan, Centering::Primal, kGrid).leftWeight));
+}
+
+TEST_CASE("Gathering E and B equals interpolating each component",
+          "[shape][gather]") {
+    VecField E = makeElectricField(kGrid);
+    VecField B = makeMagneticField(kGrid);
+    // A different field in each component, so a swapped one is noticed.
+    double phase = 0.0;
+    for (Field *f : {&E.x, &E.y, &E.z, &B.x, &B.y, &B.z}) {
+        phase += 1.0;
+        for (int i = 0; i < kGrid.nx; ++i) {
+            f->values[i] = std::sin(1.7 * i + phase);
+        }
+    }
+    // Both halves of a cell, both sides of the seam, and outside the box
+    // (the push samples the fields before wrapping the position).
+    for (double x : {0.05, 0.2, 1.37, 3.95, -0.1, 4.2}) {
+        CAPTURE(x);
+        const EMFields fields = gatherFields(E, B, x, kGrid);
+        REQUIRE(fields.E.x == interpolate(E.x, x, kGrid));
+        REQUIRE(fields.E.y == interpolate(E.y, x, kGrid));
+        REQUIRE(fields.E.z == interpolate(E.z, x, kGrid));
+        REQUIRE(fields.B.x == interpolate(B.x, x, kGrid));
+        REQUIRE(fields.B.y == interpolate(B.y, x, kGrid));
+        REQUIRE(fields.B.z == interpolate(B.z, x, kGrid));
+    }
+}
+
+TEST_CASE("Empty cells give zero velocity and temperature, not NaN",
+          "[shape][deposit][temperature]") {
+    // One moving particle on node 3: every other node is empty.
+    const std::vector<Particle1D> particles = {Particle1D{
+        3.0 * kGrid.dx, Vector3{1.0, -2.0, 4.0}, Species{1.0, 1.0}, 1.0}};
+    const Moments moments = depositMoments(particles, kGrid);
+    const Field temperature = depositTemperature(particles, kGrid);
+    for (int i = 0; i < kGrid.nx; ++i) {
+        if (i == 3) {
+            continue;
+        }
+        CAPTURE(i);
+        REQUIRE(moments.density.values[i] == 0.0);
+        REQUIRE(moments.velocity.x.values[i] == 0.0);
+        REQUIRE(moments.velocity.y.values[i] == 0.0);
+        REQUIRE(moments.velocity.z.values[i] == 0.0);
+        REQUIRE(temperature.values[i] == 0.0);
+    }
+}

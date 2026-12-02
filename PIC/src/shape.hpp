@@ -67,11 +67,15 @@ inline LinearWeights linearWeights(double x, Centering centering,
                          1.0 - fraction, fraction};
 }
 
-// Interpolates a grid field at position x (from the field's centering).
-inline double interpolate(const Field &field, double x, const Grid1D &grid) {
-    const LinearWeights w = linearWeights(x, field.centering, grid);
+// Mean of the two node values of 'w', weighted by its linear weights.
+inline double gather(const Field &field, const LinearWeights &w) {
     return w.leftWeight * field.values[w.leftNode] +
            w.rightWeight * field.values[w.rightNode];
+}
+
+// Interpolates a grid field at position x (from the field's centering).
+inline double interpolate(const Field &field, double x, const Grid1D &grid) {
+    return gather(field, linearWeights(x, field.centering, grid));
 }
 
 // Interpolates every component of a vector field at position x.
@@ -85,6 +89,14 @@ inline Vector3 interpolate(const VecField &field, double x,
 inline void scatter(Field &field, const LinearWeights &w, double amount) {
     field.values[w.leftNode] += w.leftWeight * amount;
     field.values[w.rightNode] += w.rightWeight * amount;
+}
+
+// Adds a vector 'amount' to the two nodes of 'w', component by component.
+inline void scatter(VecField &field, const LinearWeights &w,
+                    const Vector3 &amount) {
+    scatter(field.x, w, amount.x);
+    scatter(field.y, w, amount.y);
+    scatter(field.z, w, amount.z);
 }
 
 // Ion moments on the grid, the inputs of Ohm's law.
@@ -101,9 +113,7 @@ inline void depositParticle(Moments &moments, const Particle1D &p,
     const LinearWeights w = linearWeights(p.position, Centering::Primal, grid);
     const double charge = p.species.charge * p.weight;
     scatter(moments.density, w, charge);
-    scatter(moments.velocity.x, w, charge * p.velocity.x);
-    scatter(moments.velocity.y, w, charge * p.velocity.y);
-    scatter(moments.velocity.z, w, charge * p.velocity.z);
+    scatter(moments.velocity, w, charge * p.velocity);
 }
 
 // Turns the deposited flux n*u into the bulk velocity u, node by node.
@@ -161,9 +171,7 @@ inline void depositSecondMoment(SecondMomentSums &sums, const Particle1D &p,
     const double massWeight = p.weight * p.species.mass;
     scatter(sums.number, w, p.weight);
     scatter(sums.mass, w, massWeight);
-    scatter(sums.momentum.x, w, massWeight * p.velocity.x);
-    scatter(sums.momentum.y, w, massWeight * p.velocity.y);
-    scatter(sums.momentum.z, w, massWeight * p.velocity.z);
+    scatter(sums.momentum, w, massWeight * p.velocity);
     scatter(sums.energy, w, massWeight * dot(p.velocity, p.velocity));
 }
 
@@ -215,27 +223,34 @@ inline Field depositTemperature(const std::vector<Particle1D> &particles,
     return temperatureFromSums(sums, grid);
 }
 
-// Mean of f (1 - f) over the fractional positions f = (q + 1/2)/ppc,
-// q = 0 ... ppc-1, of 'particlesPerCell' evenly spaced particles in a
-// cell: 1/6 + 1/(12 ppc^2), and 1/6 for a continuum.
-inline double meanShapeOverlap(int particlesPerCell) {
-    const double ppc = particlesPerCell;
-    return 1.0 / 6.0 + 1.0 / (12.0 * ppc * ppc);
+// Linear weights of one position on both kinds of nodes.
+struct YeeWeights {
+    LinearWeights primal;
+    LinearWeights dual;
+};
+
+// Linear weights of position x on the primal and the dual nodes.
+inline YeeWeights yeeWeights(double x, const Grid1D &grid) {
+    return YeeWeights{linearWeights(x, Centering::Primal, grid),
+                      linearWeights(x, Centering::Dual, grid)};
 }
 
-// Fraction sigma by which a grid mode exp(ikx) shrinks when it is
-// interpolated to evenly spaced particles and deposited back with the
-// linear shape. A particle at fraction f of a cell sees (1 - f) E_i +
-// f E_{i+1} and returns the same weights, so node i gets back
-// 1 - 2 f (1 - f)(1 - cos k dx) of the mode: sigma = 4 sin^2(k dx/2)
-// <f (1 - f)>. Exact for particles that do not move along x.
-inline double shapeResponseDeficit(double k, double dx, int particlesPerCell) {
-    const double halfPhase = std::sin(0.5 * k * dx);
-    return 4.0 * halfPhase * halfPhase * meanShapeOverlap(particlesPerCell);
+// Interpolates a vector field, picking the weights of each component's
+// centering.
+inline Vector3 gather(const VecField &field, const YeeWeights &weights) {
+    const auto gatherComponent = [&weights](const Field &component) {
+        const bool isPrimal = component.centering == Centering::Primal;
+        return gather(component, isPrimal ? weights.primal : weights.dual);
+    };
+    return Vector3{gatherComponent(field.x), gatherComponent(field.y),
+                   gatherComponent(field.z)};
 }
 
-// Interpolates the Yee-mesh E and B at a particle position x.
+// Interpolates the Yee-mesh E and B at a particle position x. The weights
+// are computed once per centering, not once per component: this is the
+// innermost loop of the push.
 inline EMFields gatherFields(const VecField &E, const VecField &B, double x,
                              const Grid1D &grid) {
-    return EMFields{interpolate(E, x, grid), interpolate(B, x, grid)};
+    const YeeWeights weights = yeeWeights(x, grid);
+    return EMFields{gather(E, weights), gather(B, weights)};
 }

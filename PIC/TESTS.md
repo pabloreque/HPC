@@ -60,7 +60,7 @@ A property of the Boris step used below: the update $\vec v^{n+1} - \vec v^n = \
 | Test | Physics | Tolerance |
 |---|---|---|
 | `wrapIndex`, `wrapPosition` | Any index or position maps into the box, including negative values and values several boxes away, and $-10^{-18}$ must not round to $L$. | Round-off of one subtraction, $\varepsilon\lvert x\rvert$ |
-| Values that are not finite | `wrapPosition` turns NaN and infinite positions into NaN, not into 0, so a run that blew up stays visible. `linearWeights` still returns valid nodes for NaN and huge positions. `makeGrid` rejects a length that is not finite and positive. | None (exact) |
+| Values that are not finite | `wrapPosition` turns NaN and infinite positions into NaN, not into 0, so a run that blew up stays visible. `makeGrid` rejects a length that is not finite and positive. | None (exact) |
 | Folded trajectory | Periodic boundaries must not change the physics: the periodic orbit equals the unbounded one folded into $[0, L)$. The E×B drift scenario crosses the box at least 3 times. | Round-off: the two runs differ only by the wraps, $100\,N_\text{steps}\,\varepsilon\,\lvert x\rvert_{\max}$ |
 
 ## Shape function (`test_shape.cpp`)
@@ -82,6 +82,9 @@ The deposit and the gather use the linear (order-1 B-spline) shape. All but the 
 | Sine | A straight line between nodes misses a curve by at most $\Delta x^2\max\lvert f''\rvert/8$. The error at the cell middles must stay below this bound at 16 cells, and fall by $2^2$ when $\Delta x$ is halved, on primal and dual nodes. Tolerance on the ratio: next-order terms, $2\cdot 4\,(k\Delta x)^2/6$. |
 | Dual nodes across the seam | The last dual node is at $L - \Delta x/2$ and the first at $\Delta x/2$, so $x = 0$ and $x = L$ lie halfway between them and $x = \pm\Delta x/4$ at a quarter and three quarters. |
 | Temperature | Two particles on a node with velocities $\vec u \pm v\,\hat x$ give bulk velocity $\vec u$ and $T = m v^2/3$; with $v = 0$ (a cold drifting beam) $T = 0$ however large $\vec u$: the bulk flow is not heat. Round-off relative to $m(\lvert\vec u\rvert^2 + v^2)$, since $T$ is a difference. |
+| NaN and huge positions | `linearWeights` still returns nodes of the grid, and NaN weights for a NaN position. Exact. |
+| Gathering E and B | `gatherFields` computes the weights once per centering; it must give exactly what interpolating each of the 6 components gives. |
+| Empty cells | Nodes without particles get zero velocity and temperature: the density floor prevents 0/0. Exact. |
 
 ## Initial load (`test_loader.cpp`)
 

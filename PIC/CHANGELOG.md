@@ -2,6 +2,12 @@
 
 Sessions 2 and 3 are described in the [README](README.md) (tags `session-2` and `session-3-unstable`). Later work:
 
+## December 2 2026: Review, part 2 (interpolation and deposit)
+
+- **Faster push**. `gatherFields` computes the linear weights once per centering instead of once per field component. Results are the same bit for bit.
+- **Simplification**. A vector `scatter` replaces repeated lines in the two deposits. The wave theory (`meanShapeOverlap`, `shapeResponseDeficit`) moves from `shape.hpp` to `loader.hpp`, its only user.
+- **Tests**. New checks of `gatherFields` and of empty cells.
+
 ## December 2 2026: Review, part 1 (vectors, grid, pusher, trajectories)
 
 - **Blow-ups are reported**. A hybrid run whose energy is not finite now stops with an error, checked at every snapshot and after the last step. The driver exits with code 1 and writes nothing; Python raises `RuntimeError`. Before, the run ended normally with NaN in its output. `wrapPosition` no longer turns NaN into `x = 0`.
