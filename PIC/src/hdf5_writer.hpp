@@ -36,13 +36,26 @@ inline void writeDataset(H5::Group &group, const std::string &name,
     dataset.write(data.data(), H5::PredType::NATIVE_DOUBLE);
 }
 
-// Writes a full trajectory as 7 datasets (t, x, y, z, vx, vy, vz), all
-// sharing one shape: one value per time step.
-inline void writeTrajectory(H5::Group &group, const Trajectory &trajectory) {
-    hsize_t dims[1] = {static_cast<hsize_t>(trajectory.time.size())};
-    H5::DataSpace dataspace(1, dims);
-    for (const TrajectoryColumn &column : trajectoryColumns(trajectory)) {
-        writeDataset(group, column.name, column.values, dataspace);
+// Writes one 1D dataset with as many values as 'data' holds.
+inline void writeSeries(H5::Group &group, const std::string &name,
+                        const std::vector<double> &data) {
+    const hsize_t dims[1] = {static_cast<hsize_t>(data.size())};
+    writeDataset(group, name, data, H5::DataSpace(1, dims));
+}
+
+// Writes a test-particle run: t, the charge q and mass m of every
+// particle, and the (times x particles) tables x, y, z, vx, vy, vz.
+inline void writeTrajectories(H5::Group &group,
+                              const std::vector<Trajectory> &trajectories,
+                              const std::vector<Particle3D> &particles) {
+    const std::vector<double> &time = trajectories.front().time;
+    writeSeries(group, "t", time);
+    writeSeries(group, "q", charges(particles));
+    writeSeries(group, "m", masses(particles));
+    const hsize_t dims[2] = {static_cast<hsize_t>(time.size()),
+                             static_cast<hsize_t>(particles.size())};
+    for (const TrajectoryTable &table : trajectoryTables(trajectories)) {
+        writeDataset(group, table.name, table.values, H5::DataSpace(2, dims));
     }
 }
 
@@ -130,15 +143,10 @@ inline void writeCenteringAttribute(H5::DataSet &dataset, Centering centering) {
         std::string(centering == Centering::Primal ? "primal" : "dual"));
 }
 
-// Writes the charge q and mass m of a trajectory's particle.
-inline void writeSpeciesAttributes(H5::Group &group, const Species &species) {
-    writeAttribute(group, "q", species.charge);
-    writeAttribute(group, "m", species.mass);
-}
-
-// Writes the input settings as attributes of 'group', named like the input
-// keys, so the analysis reads them instead of copying them by hand.
+// Writes the mode and the input settings as attributes of 'group', named like
+// the input keys, so the analysis reads them instead of copying them by hand.
 inline void writeRunAttributes(H5::Group &group, const Input &input) {
+    writeAttribute(group, "mode", modeName(runMode(input)));
     for (const Setting &setting : settingsTable()) {
         if (useIn(setting, runMode(input)) == Use::No) {
             continue;
@@ -169,27 +177,20 @@ inline void writeFieldDataset(H5::Group &group,
 
 // Writes the primal and dual node positions, x_primal and x_dual.
 inline void writeNodePositions(H5::Group &group, const Grid1D &grid) {
-    const hsize_t dims[1] = {static_cast<hsize_t>(grid.nx)};
-    const H5::DataSpace dataspace(1, dims);
-    writeDataset(group, "x_primal", nodePositions(grid, Centering::Primal),
-                 dataspace);
-    writeDataset(group, "x_dual", nodePositions(grid, Centering::Dual),
-                 dataspace);
+    writeSeries(group, "x_primal", nodePositions(grid, Centering::Primal));
+    writeSeries(group, "x_dual", nodePositions(grid, Centering::Dual));
 }
 
-// Writes the snapshot times t (one value per snapshot).
-inline void writeSnapshotTimes(H5::Group &group,
-                               const std::vector<FieldSnapshot> &history) {
-    const hsize_t dims[1] = {static_cast<hsize_t>(history.size())};
-    writeDataset(group, "t", snapshotTimes(history), H5::DataSpace(1, dims));
-}
-
-// Writes a hybrid run: t, x_primal, x_dual and one (snapshots x nx)
-// dataset per grid quantity (Ex..Ez, Bx..Bz, n, ux..uz, Ti).
+// Writes a hybrid run: t, the energies at every snapshot, x_primal, x_dual
+// and one (snapshots x nx) dataset per grid quantity (Ex..Ez, Bx..Bz, n,
+// ux..uz, Ti).
 inline void writeFieldHistory(H5::Group &group,
                               const std::vector<FieldSnapshot> &history,
                               const Grid1D &grid) {
-    writeSnapshotTimes(group, history);
+    writeSeries(group, "t", snapshotTimes(history));
+    for (const SnapshotSeries &series : energySeries(history)) {
+        writeSeries(group, series.name, series.values);
+    }
     writeNodePositions(group, grid);
     for (std::size_t q = 0; q < kSavedFieldCount; ++q) {
         writeFieldDataset(group, history, q);

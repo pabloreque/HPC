@@ -90,17 +90,13 @@ def load_group(path, group):
     Returns
     -------
     data : dict of ndarray
-        Every dataset of the group (subgroups are left out).
+        Every dataset of the group; the first axis of a 2D one is time.
     settings : dict
-        The input settings stored as attributes, named like the input keys.
+        The mode and the input settings stored as attributes, named like the input keys.
     """
     with h5py.File(path, "r") as file:
         node = file[group]
-        data = {
-            key: item[()]
-            for key, item in node.items()
-            if isinstance(item, h5py.Dataset)
-        }
+        data = {key: item[()] for key, item in node.items()}
         settings = dict(node.attrs)
     return data, settings
 
@@ -113,27 +109,23 @@ def load_particles(path, group):
     path : str or os.PathLike
         HDF5 file written by ``pic_prequeijo``.
     group : str
-        Group of the run: flat for one particle, ``particle_N`` subgroups
-        otherwise.
+        Group of the run.
 
     Returns
     -------
     trajectories : list of (dict, dict)
-        For each particle, its datasets (t, x, y, z, vx, vy, vz) and its
-        attributes (q, m).
+        For each particle, its 1D arrays (t, x, y, z, vx, vy, vz) and its
+        settings: those of the run plus its own q and m.
     settings : dict
         The run settings (dt, steps, E, B, ...).
     """
-    with h5py.File(path, "r") as file:
-        names = sorted(
-            (key for key in file[group] if key.startswith("particle_")),
-            key=lambda name: int(name.split("_")[1]),
-        )
-    if not names:
-        data, settings = load_group(path, group)
-        return [(data, settings)], settings
-    _, settings = load_group(path, group)
-    return [load_group(path, f"{group}/{name}") for name in names], settings
+    data, settings = load_group(path, group)
+    columns = ("x", "y", "z", "vx", "vy", "vz")
+    trajectories = []
+    for p, (q, m) in enumerate(zip(data["q"], data["m"])):
+        arrays = {"t": data["t"]} | {name: data[name][:, p] for name in columns}
+        trajectories.append((arrays, settings | {"q": q, "m": m}))
+    return trajectories, settings
 
 
 # --- Diagnostics -----------------------------------------------------------------------

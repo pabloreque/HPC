@@ -34,6 +34,7 @@ Every array returned is a copy: modifying it does not change the run.
 #include <vector>
 
 #include "boris_pusher.hpp"
+#include "diagnostics.hpp"
 #include "grid.hpp"
 #include "hdf5_writer.hpp"
 #include "hybrid_settings.hpp"
@@ -239,10 +240,14 @@ void addNodePositions(py::dict &arrays, const Grid1D &grid) {
 }
 
 // The snapshots of 'run' as NumPy arrays, named like the HDF5 datasets:
-// t, x_primal, x_dual and one (snapshots x nx) array per saved quantity.
+// t, the energies, x_primal, x_dual and one (snapshots x nx) array per
+// saved quantity.
 py::dict historyArrays(const HybridRun &run) {
     py::dict arrays;
     arrays["t"] = toArray(snapshotTimes(run.history));
+    for (const SnapshotSeries &series : energySeries(run.history)) {
+        arrays[series.name] = toArray(series.values);
+    }
     addNodePositions(arrays, run.state.grid);
     const auto nx = static_cast<std::size_t>(run.state.grid.nx);
     for (std::size_t q = 0; q < kSavedFieldCount; ++q) {
@@ -253,12 +258,15 @@ py::dict historyArrays(const HybridRun &run) {
 }
 
 // The saved grid quantities at the current time, one 1D array each, plus
-// t (a number), x_primal and x_dual.
+// t and the energies (numbers), x_primal and x_dual.
 py::dict currentFieldArrays(const HybridRun &run) {
     const FieldSnapshot snapshot = takeSnapshot(run.state, currentTime(run));
     const auto fields = snapshotFields(snapshot);
     py::dict arrays;
     arrays["t"] = snapshot.time;
+    for (const SnapshotSeries &series : energySeries({snapshot})) {
+        arrays[series.name] = series.values.front();
+    }
     addNodePositions(arrays, run.state.grid);
     for (std::size_t q = 0; q < kSavedFieldCount; ++q) {
         arrays[kSavedFieldNames[q]] = toArray(fields[q]->values);
@@ -353,33 +361,26 @@ class HybridSimulation {
 // Test particles
 // ---------------------------------------------------------------------------
 
-// One particle's trajectory as NumPy arrays t, x, y, z, vx, vy, vz (the
-// HDF5 dataset names) plus its q and m.
-py::dict trajectoryArrays(const Trajectory &trajectory,
-                          const Species &species) {
-    py::dict arrays;
-    for (const TrajectoryColumn &column : trajectoryColumns(trajectory)) {
-        arrays[column.name] = toArray(column.values);
-    }
-    arrays["q"] = species.charge;
-    arrays["m"] = species.mass;
-    return arrays;
-}
-
-// Runs every particle of a test-particle input; one dict per particle.
-py::list runTestParticles(const Input &input) {
+// Runs a test-particle input. Returns a dict of arrays laid out like the
+// HDF5 file: t (times), q and m (particles), and x, y, z, vx, vy, vz of
+// shape (times, particles).
+py::dict runTestParticles(const Input &input) {
     validateTestParticles(input);
     std::vector<Trajectory> trajectories;
     {
         py::gil_scoped_release release;
         trajectories = simulateTestParticles(input);
     }
-    py::list result;
-    for (std::size_t p = 0; p < trajectories.size(); ++p) {
-        result.append(
-            trajectoryArrays(trajectories[p], input.particles[p].species));
+    const std::vector<double> &time = trajectories.front().time;
+    py::dict arrays;
+    arrays["t"] = toArray(time);
+    arrays["q"] = toArray(charges(input.particles));
+    arrays["m"] = toArray(masses(input.particles));
+    for (const TrajectoryTable &table : trajectoryTables(trajectories)) {
+        arrays[table.name] =
+            toArray(table.values, time.size(), input.particles.size());
     }
-    return result;
+    return arrays;
 }
 
 // Builds test particles from per-particle arrays: q, m (N), x, v (N x 3).
@@ -502,9 +503,9 @@ path : str or os.PathLike
 
 Returns
 -------
-list of dict
-    One dict per particle with arrays t, x, y, z, vx, vy, vz (the HDF5
-    dataset names) and the numbers q, m.
+dict of ndarray
+    As in the HDF5 file: t (times,), q and m (particles,), and x, y, z,
+    vx, vy, vz of shape (times, particles).
 )doc";
 
 constexpr const char *kRunTestParticlesDoc = R"doc(
@@ -527,9 +528,9 @@ length : float, optional
 
 Returns
 -------
-list of dict
-    One dict per particle with arrays t, x, y, z, vx, vy, vz and the
-    numbers q, m.
+dict of ndarray
+    t (times,), q and m (particles,), and x, y, z, vx, vy, vz of shape
+    (times, particles).
 )doc";
 
 constexpr const char *kWaveFrequencyDoc = R"doc(
@@ -599,14 +600,15 @@ void bindHybridSimulation(py::module_ &module) {
                 return historyArrays(sim.state());
             },
             "Snapshots so far as a dict of arrays named like the HDF5 "
-            "datasets: t, x_primal, x_dual, and Ex..Ez, Bx..Bz, n, ux..uz, "
-            "Ti of shape (snapshots, nx).")
+            "datasets: t, energy_magnetic, energy_kinetic, energy_total, "
+            "x_primal, x_dual, and Ex..Ez, Bx..Bz, n, ux..uz, Ti of shape "
+            "(snapshots, nx).")
         .def(
             "fields",
             [](const HybridSimulation &sim) {
                 return currentFieldArrays(sim.state());
             },
-            "Grid quantities now: t, x_primal, x_dual and one (nx,) array "
+            "Values now: t, the energies, x_primal, x_dual and one (nx,) array "
             "per saved quantity.")
         .def(
             "particles",

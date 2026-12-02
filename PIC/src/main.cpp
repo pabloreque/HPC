@@ -6,9 +6,9 @@ Generic driver: reads .ini input files, writes HDF5 results.
 Reads arbitrary initial conditions from an .ini input file (see examples/)
 and runs one of two modes (see input_file.hpp):
 - test-particle mode: Boris pusher in uniform static E/B, optionally in a
-  periodic box; writes one trajectory per particle;
+  periodic box; writes (times x particles) tables;
 - hybrid mode: self-consistent 1D hybrid PIC (hybrid_step.hpp); writes
-  field snapshots (t, x_primal, x_dual, Ex..Ez, Bx..Bz, n, ux..uz, Ti).
+  snapshots of the fields, the ion moments and the energies.
 Results go to an HDF5 file under the requested group.
 
 With MPI (mpirun -np P), hybrid runs split the particles among the P
@@ -47,6 +47,7 @@ its own group (full list in README.md), e.g.:
 
 #include "boris_pusher.hpp"
 #include "cli.hpp"
+#include "diagnostics.hpp"
 #include "distribution.hpp"
 #include "hdf5_writer.hpp"
 #include "hybrid_step.hpp"
@@ -64,28 +65,22 @@ Vector3 meanVelocity(const Trajectory &trajectory) {
     return (1.0 / static_cast<double>(trajectory.velocity.size())) * sum;
 }
 
-// Prints |v0|, |v_final| and mean velocity of one trajectory.
-void printSummary(const Trajectory &trajectory) {
+// Prints |v0|, |v_final| and mean velocity of particle 'index'.
+void printSummary(const Trajectory &trajectory, std::size_t index) {
     const double speed0 = norm(trajectory.velocity.front());
     const double speedN = norm(trajectory.velocity.back());
     const Vector3 mean = meanVelocity(trajectory);
-    std::printf("  steps=%zu |v0|=%.12f |v_final|=%.12f drift=%.3e "
+    std::printf("  particle %zu: |v0|=%.12f |v_final|=%.12f drift=%.3e "
                 "mean(v)=(%.6f, %.6f, %.6f)\n",
-                trajectory.velocity.size(), speed0, speedN,
-                std::fabs(speedN - speed0), mean.x, mean.y, mean.z);
+                index, speed0, speedN, std::fabs(speedN - speed0), mean.x,
+                mean.y, mean.z);
 }
 
-// Writes one trajectory and its particle's q, m: flat into 'group' for a
-// single-particle run, into a particle_<index> subgroup otherwise.
-void writeParticle(H5::Group &group, const Trajectory &trajectory,
-                   const Species &species, std::size_t index,
-                   std::size_t particleCount) {
-    H5::Group target =
-        particleCount == 1
-            ? group
-            : group.createGroup("particle_" + std::to_string(index));
-    writeTrajectory(target, trajectory);
-    writeSpeciesAttributes(target, species);
+// Prints the last line of every run: how many times were saved and where.
+void printWritten(std::size_t timeCount, const RunConfig &config) {
+    std::cout << "Wrote " << timeCount << " time" << (timeCount == 1 ? "" : "s")
+              << " from '" << config.inputPath << "' to '" << config.outputPath
+              << config.groupName << "'\n";
 }
 
 // Opens (or creates) the output file of 'config', replaces its group and
@@ -98,22 +93,18 @@ H5::Group openRunGroup(H5::H5File &file, const Input &input,
     return group;
 }
 
-// Runs every particle in input, writing each trajectory to the output
-// group (flat for a single particle, particle_N subgroups otherwise).
+// Runs every particle of 'input' and writes their trajectories.
 void runTestParticles(const Input &input, const RunConfig &config) {
+    std::cout << "test_particles: particles=" << input.particles.size()
+              << " steps=" << input.numSteps << "\n";
+    const std::vector<Trajectory> trajectories = simulateTestParticles(input);
+    for (std::size_t p = 0; p < trajectories.size(); ++p) {
+        printSummary(trajectories[p], p);
+    }
     H5::H5File file;
     H5::Group group = openRunGroup(file, input, config);
-    const std::vector<Trajectory> trajectories = simulateTestParticles(input);
-    const std::size_t count = trajectories.size();
-    for (std::size_t p = 0; p < count; ++p) {
-        writeParticle(group, trajectories[p], input.particles[p].species, p,
-                      count);
-        std::cout << "particle " << p << " -> " << config.groupName << ":";
-        printSummary(trajectories[p]);
-    }
-    std::cout << "Wrote " << count << " trajector" << (count == 1 ? "y" : "ies")
-              << " from '" << config.inputPath << "' to '" << config.outputPath
-              << config.groupName << "'\n";
+    writeTrajectories(group, trajectories, input.particles);
+    printWritten(trajectories.front().time.size(), config);
 }
 
 // Prints magnetic, kinetic and total energy (see Energies) plus
@@ -166,10 +157,7 @@ void writeHybridOutput(const HybridRun &run,
     H5::H5File file;
     H5::Group group = openRunGroup(file, run.input, config);
     writeFieldHistory(group, snapshots, run.state.grid);
-    std::cout << "Wrote " << snapshots.size() << " snapshot"
-              << (snapshots.size() == 1 ? "" : "s") << " from '"
-              << config.inputPath << "' to '" << config.outputPath
-              << config.groupName << "'\n";
+    printWritten(snapshots.size(), config);
 }
 
 // Runs the self-consistent hybrid PIC simulation on every process; rank 0

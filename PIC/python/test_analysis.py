@@ -39,24 +39,27 @@ def test_load_group_reads_datasets_and_settings(tmp_path):
         group = file.create_group("run")
         group["t"] = np.arange(3.0)
         group.attrs["dt"] = 0.5
-        group.create_group("particle_0")
     data, settings = pa.load_group(path, "run")
     assert list(data) == ["t"]
     assert settings == {"dt": 0.5}
 
 
-def test_load_particles_orders_subgroups_numerically(tmp_path):
+def test_load_particles_splits_the_tables_by_particle(tmp_path):
     path = tmp_path / "run.h5"
+    names = ("x", "y", "z", "vx", "vy", "vz")
     with h5py.File(path, "w") as file:
         group = file.create_group("run")
         group.attrs["dt"] = 0.1
-        for index in (0, 2, 10, 1):
-            sub = group.create_group(f"particle_{index}")
-            sub["t"] = np.full(2, float(index))
-            sub.attrs["q"] = float(index)
+        group["t"] = np.arange(4.0)
+        group["q"], group["m"] = [1.0, -1.0], [1.0, 0.5]
+        for index, name in enumerate(names):
+            group[name] = 10.0 * index + np.array([[0.0, 1.0]] * 4)
     trajectories, settings = pa.load_particles(path, "run")
-    assert [attributes["q"] for _, attributes in trajectories] == [0, 1, 2, 10]
-    assert settings["dt"] == 0.1
+    assert settings == {"dt": 0.1}
+    for p, (data, particle_settings) in enumerate(trajectories):
+        assert particle_settings == {"dt": 0.1, "q": [1, -1][p], "m": [1, 0.5][p]}
+        for index, name in enumerate(names):
+            assert np.array_equal(data[name], np.full(4, 10.0 * index + p))
 
 
 def test_plot_wave_branches_draws_both_labelled_branches():

@@ -91,6 +91,7 @@ def test_hybrid_history_matches_driver(tmp_path, driver):
     sim = pic.HybridSimulation.from_file(input_path)
     sim.run()
     assert_same_arrays(driver_datasets, sim.history())
+    assert driver_attributes["mode"] == "hybrid"
 
     sim.save(tmp_path / "python.h5", "/run")
     python_datasets, python_attributes = read_group(tmp_path / "python.h5", "/run")
@@ -135,6 +136,9 @@ def test_current_state_matches_last_snapshot(tmp_path):
     assert particles["v"].shape == (len(particles["x"]), 3)
     energies = sim.energies()
     assert energies["total"] == energies["magnetic"] + energies["kinetic"]
+    for name, value in energies.items():
+        assert fields[f"energy_{name}"] == value
+        assert history[f"energy_{name}"][-1] == value
 
 
 # Small profile setup written both as a .txt + profile file and as NumPy
@@ -327,17 +331,16 @@ def test_wrong_mode_file_raises():
 # --- Test particles -------------------------------------------------------------------
 
 
-def test_test_particles_match_driver(tmp_path, driver):
-    input_path = shortened_input(tmp_path, "multi_drift.ini")
+@pytest.mark.parametrize("example", ["cyclotron.ini", "multi_drift.ini"])
+def test_test_particles_match_driver(tmp_path, driver, example):
+    input_path = shortened_input(tmp_path, example)
     run_driver(driver, input_path, tmp_path / "driver.h5", "/run")
-    trajectories = pic.run_test_particles(input_path)
-    for index, trajectory in enumerate(trajectories):
-        datasets, attributes = read_group(
-            tmp_path / "driver.h5", f"/run/particle_{index}"
-        )
-        arrays = {key: trajectory[key] for key in datasets}
-        assert_same_arrays(datasets, arrays)
-        assert (trajectory["q"], trajectory["m"]) == (attributes["q"], attributes["m"])
+    datasets, attributes = read_group(tmp_path / "driver.h5", "/run")
+    run = pic.run_test_particles(input_path)
+    assert_same_arrays(datasets, run)
+    assert attributes["mode"] == "test_particles"
+    # One particle has the same layout as several.
+    assert run["x"].shape == (SHORT_STEPS + 1, len(run["q"]))
 
 
 def test_test_particle_arrays_match_file(tmp_path, driver):
@@ -346,17 +349,31 @@ def test_test_particle_arrays_match_file(tmp_path, driver):
     _, settings = read_group(tmp_path / "driver.h5", "/run")
     from_file = pic.run_test_particles(input_path)
     from_arrays = pic.run_test_particles(
-        q=[p["q"] for p in from_file],
-        m=[p["m"] for p in from_file],
-        x=[[p["x"][0], p["y"][0], p["z"][0]] for p in from_file],
-        v=[[p["vx"][0], p["vy"][0], p["vz"][0]] for p in from_file],
+        q=from_file["q"],
+        m=from_file["m"],
+        x=np.column_stack([from_file[name][0] for name in ("x", "y", "z")]),
+        v=np.column_stack([from_file[name][0] for name in ("vx", "vy", "vz")]),
         E=settings["E"],
         B=settings["B"],
         dt=settings["dt"],
         steps=settings["steps"],
     )
-    for expected, actual in zip(from_file, from_arrays):
-        assert_same_arrays(expected, actual)
+    assert_same_arrays(from_file, from_arrays)
+
+
+def test_test_particle_tables_keep_each_particle_apart():
+    # No fields: particle p moves in a straight line at its own velocity.
+    x = np.array([[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]])
+    v = np.array([[1.0, 2.0, 3.0], [-4.0, -5.0, -6.0]])
+    run = pic.run_test_particles(
+        q=[1, -1], m=[1, 2], x=x, v=v, E=(0, 0, 0), B=(0, 0, 0), dt=0.5, steps=3
+    )
+    assert np.array_equal(run["q"], [1, -1])
+    assert np.array_equal(run["m"], [1, 2])
+    for axis, name in enumerate("xyz"):
+        expected = x[:, axis] + v[:, axis] * run["t"][:, None]
+        assert np.array_equal(run[name], expected)
+        assert np.array_equal(run["v" + name], np.tile(v[:, axis], (4, 1)))
 
 
 def test_bad_test_particle_arguments_raise():

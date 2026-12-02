@@ -12,24 +12,30 @@ always hold the same quantities under the same names.
 #include <cstddef>
 #include <vector>
 
+#include "diagnostics.hpp"
 #include "grid.hpp"
 #include "hybrid_step.hpp"
 #include "shape.hpp"
 
-// Grid quantities saved at one output time.
+// Grid quantities and energies saved at one output time.
 struct FieldSnapshot {
     double time = 0.0;
     VecField E;
     VecField B;
     Moments moments;
+    Energies energies;
     // Ion temperature on primal nodes (diagnostic, see depositTemperature).
     Field ionTemperature;
 };
 
-// Copies the grid quantities of 'state' at 'time' and computes the ion
-// temperature.
+// Copies the grid quantities of 'state' at 'time' and computes its
+// energies and ion temperature. Collective.
 inline FieldSnapshot takeSnapshot(const HybridState &state, double time) {
-    return FieldSnapshot{time, state.E, state.B, state.moments,
+    return FieldSnapshot{time,
+                         state.E,
+                         state.B,
+                         state.moments,
+                         energies(state),
                          depositTemperature(state.particles, state.grid)};
 }
 
@@ -77,4 +83,25 @@ snapshotTimes(const std::vector<FieldSnapshot> &history) {
         time.push_back(snapshot.time);
     }
     return time;
+}
+
+// A number saved at every output time: its dataset name and its values.
+struct SnapshotSeries {
+    const char *name;
+    std::vector<double> values;
+};
+
+// Magnetic, kinetic and total energy of every snapshot, in saved order.
+inline std::array<SnapshotSeries, 3>
+energySeries(const std::vector<FieldSnapshot> &history) {
+    std::array<SnapshotSeries, 3> series = {
+        SnapshotSeries{"energy_magnetic", {}},
+        SnapshotSeries{"energy_kinetic", {}},
+        SnapshotSeries{"energy_total", {}}};
+    for (const FieldSnapshot &snapshot : history) {
+        series[0].values.push_back(snapshot.energies.magnetic);
+        series[1].values.push_back(snapshot.energies.kinetic);
+        series[2].values.push_back(snapshot.energies.total);
+    }
+    return series;
 }

@@ -2,8 +2,8 @@
 Pablo Requeijo, September 24 2026 (Session 2); November 26 2026.
 HPC coursework: PIC.
 Test-particle trajectories: recording a Boris run step by step, and the
-columns it is saved as (t, x, y, z, vx, vy, vz). The HDF5 writer and the
-Python module both take the columns from here, so a file and a NumPy dict
+tables it is saved as (x, y, z, vx, vy, vz). The HDF5 writer and the
+Python module both take the tables from here, so a file and a NumPy dict
 always use the same names.
 */
 #pragma once
@@ -11,7 +11,6 @@ always use the same names.
 #include <array>
 #include <cstddef> // std::size_t: sample count for the trajectory vectors
 #include <optional>
-#include <utility>
 #include <vector>
 
 #include "boris_pusher.hpp"
@@ -58,38 +57,55 @@ simulateBorisPusher(const Particle3D &initialState, const EMFields &fields,
     return trajectory;
 }
 
-// Splits vector<Vector3> into one double array per axis (x, y, z).
-inline std::array<std::vector<double>, 3>
-splitComponents(const std::vector<Vector3> &vectors) {
-    std::array<std::vector<double>, 3> components;
-    components[0].reserve(vectors.size());
-    components[1].reserve(vectors.size());
-    components[2].reserve(vectors.size());
-    for (const Vector3 &vector : vectors) {
-        components[0].push_back(vector.x);
-        components[1].push_back(vector.y);
-        components[2].push_back(vector.z);
-    }
-    return components;
-}
-
-// One saved column of a trajectory: its dataset name and one value per
-// recorded step.
-struct TrajectoryColumn {
+// One saved table of a test-particle run: its dataset name and its values,
+// row-major (times x particles).
+struct TrajectoryTable {
     const char *name;
     std::vector<double> values;
 };
 
-// The 7 columns t, x, y, z, vx, vy, vz of a trajectory, in saved order.
-inline std::array<TrajectoryColumn, 7>
-trajectoryColumns(const Trajectory &trajectory) {
-    auto position = splitComponents(trajectory.position);
-    auto velocity = splitComponents(trajectory.velocity);
-    return {TrajectoryColumn{"t", trajectory.time},
-            TrajectoryColumn{"x", std::move(position[0])},
-            TrajectoryColumn{"y", std::move(position[1])},
-            TrajectoryColumn{"z", std::move(position[2])},
-            TrajectoryColumn{"vx", std::move(velocity[0])},
-            TrajectoryColumn{"vy", std::move(velocity[1])},
-            TrajectoryColumn{"vz", std::move(velocity[2])}};
+// Position and velocity of one recorded step, in saved order.
+inline std::array<double, 6> sampleValues(const Trajectory &trajectory,
+                                          std::size_t step) {
+    const Vector3 &r = trajectory.position[step];
+    const Vector3 &v = trajectory.velocity[step];
+    return {r.x, r.y, r.z, v.x, v.y, v.z};
+}
+
+// The tables x, y, z, vx, vy, vz of a run, one column per particle. Every
+// trajectory has the same times.
+inline std::array<TrajectoryTable, 6>
+trajectoryTables(const std::vector<Trajectory> &trajectories) {
+    std::array<TrajectoryTable, 6> tables = {
+        TrajectoryTable{"x", {}},  TrajectoryTable{"y", {}},
+        TrajectoryTable{"z", {}},  TrajectoryTable{"vx", {}},
+        TrajectoryTable{"vy", {}}, TrajectoryTable{"vz", {}}};
+    for (std::size_t step = 0; step < trajectories.front().time.size();
+         ++step) {
+        for (const Trajectory &trajectory : trajectories) {
+            const std::array<double, 6> values = sampleValues(trajectory, step);
+            for (std::size_t c = 0; c < values.size(); ++c) {
+                tables[c].values.push_back(values[c]);
+            }
+        }
+    }
+    return tables;
+}
+
+// Charge of every particle.
+inline std::vector<double> charges(const std::vector<Particle3D> &particles) {
+    std::vector<double> values;
+    for (const Particle3D &particle : particles) {
+        values.push_back(particle.species.charge);
+    }
+    return values;
+}
+
+// Mass of every particle.
+inline std::vector<double> masses(const std::vector<Particle3D> &particles) {
+    std::vector<double> values;
+    for (const Particle3D &particle : particles) {
+        values.push_back(particle.species.mass);
+    }
+    return values;
 }
