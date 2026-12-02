@@ -161,11 +161,11 @@ The frequency tolerance is $2\,[(\omega\Delta t)^2/12 + 2\delta/(2\pi N)]$. The 
 
 ## OpenMP particle push (`test_hybrid_step.cpp`, tag `[openmp]`)
 
-With OpenMP, `pushAll` splits the particles among threads (README, [Parallelism](README.md#parallelism)). Each particle only reads $\vec E$ and $\vec B$ and writes its own slot of the output, so the threaded push performs exactly the operations of the serial one, in the same order. The result must therefore be identical bit for bit, with no tolerance.
+With OpenMP, `pushAll` splits the particles among threads (README, [Parallelism](README.md#parallelism)). Each particle only reads $\vec E$ and $\vec B$ and writes its own slot of the output, so the threaded push performs exactly the operations of the serial one, in the same order. The result must therefore be identical bit for bit, with no tolerance. Both sides run the same compiled `pushAll`: a separate serial loop can round differently, because the compiler may fuse $ab + c$ into FMA instructions differently in each copy (seen with GCC on x86-64-v3, with any number of threads).
 
 | Test | Physics | Tolerance |
 |---|---|---|
-| Threaded push = serial push | R eigenmode on 1024 cells (4096 particles, above the serial threshold of 2048): `pushAll` against a serial loop of `pushParticle`, compared on position and all three velocity components. | Exact (0 mismatching particles) |
+| Same push on 1 and 4 threads | R eigenmode on 1024 cells (4096 particles, above the serial threshold of 2048): `pushAll` on 1 thread against 4 threads, compared on position and all three velocity components. | Exact (0 mismatching particles) |
 
 Mutation check: sharing one temporary particle between the threads (a race condition) makes the test fail with 15 to 97 corrupted particles, a different number on every run.
 

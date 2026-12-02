@@ -144,7 +144,7 @@ Measured on `thermal_noise` (12 800 particles, one core), one hybrid step spends
 `pushAll` (`src/hybrid_step.hpp`) splits the particles among threads with `#pragma omp parallel for`:
 
 - **No race condition**: each particle only reads $\vec E$ and $\vec B$ (shared reads are safe) and writes its own slot of the output vector, sized beforehand (`push_back` from several threads would race on the vector's size).
-- **Bit-for-bit identical** to the serial push: every particle performs the same operations in the same order whatever thread runs it. The `[openmp]` test checks this, and the full HDF5 output of `thermal_noise` is identical with 1 and 22 threads.
+- **Bit-for-bit identical** to the serial push: every particle performs the same operations in the same order whatever thread runs it (same executable; another build may round differently, e.g. with FMA). The `[openmp]` test checks this, and the full HDF5 output of `thermal_noise` is identical with 1 and 22 threads.
 - **Serial below 2048 particles** (`kParallelPushMinParticles`): starting and joining the threads costs ~10–25 µs, more than pushing a few hundred particles (`alfven_R`, 256 particles: 9 µs serial, 22 µs on 16 threads).
 - **Dynamic schedule**, chunks of 256 particles: on a CPU mixing fast and slow cores (Intel Core Ultra 7 155H: P, E and LP-E cores), an even static split makes every thread wait for the slowest one.
 

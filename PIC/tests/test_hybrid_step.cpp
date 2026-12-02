@@ -20,6 +20,10 @@ each check and the origin of each tolerance.
 #include <utility>
 #include <vector>
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include "hybrid_step.hpp"
 #include "loader.hpp"
 #include "scenarios.hpp"
@@ -403,15 +407,35 @@ bool identical(const Particle1D &a, const Particle1D &b) {
            a.velocity.y == b.velocity.y && a.velocity.z == b.velocity.z;
 }
 
-// Number of particles whose threaded push differs from a serial one.
-std::size_t countPushMismatches(const HybridState &state, double dt) {
-    const std::vector<Particle1D> threaded =
+// Threads of the parallel push test: more than one even on a single core.
+constexpr int kPushThreads = 4;
+
+// Result of pushAll on 'threads' OpenMP threads; the thread count is
+// restored afterwards. Without OpenMP the push is always serial.
+std::vector<Particle1D> pushOnThreads(const HybridState &state, double dt,
+                                      [[maybe_unused]] int threads) {
+#ifdef _OPENMP
+    const int previousThreads = omp_get_max_threads();
+    omp_set_num_threads(threads);
+#endif
+    std::vector<Particle1D> pushed =
         pushAll(state.particles, state.E, state.B, state.grid, dt);
-    const GridFieldSampler sampler{state.E, state.B, state.grid};
+#ifdef _OPENMP
+    omp_set_num_threads(previousThreads);
+#endif
+    return pushed;
+}
+
+// Number of particles whose push differs between one and several threads.
+// Both runs use the same compiled pushAll: a separate serial loop may be
+// compiled with other FMA contractions and so round differently.
+std::size_t countPushMismatches(const HybridState &state, double dt) {
+    const std::vector<Particle1D> serial = pushOnThreads(state, dt, 1);
+    const std::vector<Particle1D> threaded =
+        pushOnThreads(state, dt, kPushThreads);
     std::size_t mismatches = 0;
-    for (std::size_t i = 0; i < state.particles.size(); ++i) {
-        const Particle1D serial = pushParticle(state.particles[i], sampler, dt);
-        mismatches += identical(serial, threaded[i]) ? 0 : 1;
+    for (std::size_t i = 0; i < serial.size(); ++i) {
+        mismatches += identical(serial[i], threaded[i]) ? 0 : 1;
     }
     return mismatches;
 }
@@ -576,7 +600,7 @@ TEST_CASE("With one ICN correction a grid-scale perturbation grows even "
     }
 }
 
-TEST_CASE("The threaded particle push is bit for bit the serial one",
+TEST_CASE("The particle push is bit for bit the same on any number of threads",
           "[hybrid][openmp]") {
     const HybridScenario scenario =
         waveScenario(WaveBranch::R, kParallelPushCells, kWaveDt);
