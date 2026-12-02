@@ -127,7 +127,7 @@ Each term of the field equations is checked on a sinusoid, whose exact derivativ
 
 ## Hybrid time step (`test_hybrid_step.cpp`)
 
-These tests run the full PIC loop (push, deposit, Ohm, Faraday, ICN corrections) and compare it with the cold-plasma theory derived in the README. In normalized units $B_0 = n_0 = 1$, lengths are in $d_i$.
+These tests run the full PIC loop (push, deposit, Ohm, Faraday, ICN corrections) and compare it with the cold-plasma theory derived in [THEORY.md](THEORY.md). In normalized units $B_0 = n_0 = 1$, lengths are in $d_i$.
 
 **Discrete dispersion relation.** The eigenmode tests do not compare with the continuous frequency, but with the exact linear dispersion of the code's spatial discretization (`discreteWaveFrequency`, `src/loader.hpp`). Repeating the derivation of the README with the two discrete operators:
 
